@@ -65,17 +65,25 @@ public class TransferRepository {
     }
 
     /**
-     * Cancels in one statement: the status check and the update cannot be separated, so two
-     * concurrent cancels can never both succeed. Empty if the transfer is missing or not PENDING.
+     * Moves a transfer to {@code next} in one statement, only if the state machine allows it from its current
+     * status. The status check and the update cannot be separated, so two concurrent cancels can never both
+     * succeed. For CANCELLED this is: ... WHERE id = :id AND status IN ('PENDING').
+     * Empty if the transfer is missing or its status does not allow the move.
      */
-    public Optional<Transfer> cancelIfPending(long id) {
+    public Optional<Transfer> transition(long id, TransferStatus next) {
+        List<String> allowedFrom = TransferStatus.allowedSourcesOf(next).stream().map(Enum::name).toList();
+        if (allowedFrom.isEmpty()) {
+            return Optional.empty(); // nothing can move to this status (e.g. back to PENDING)
+        }
         return jdbc.sql("""
                         UPDATE transfers
-                        SET status = 'CANCELLED', updated_at = now()
-                        WHERE id = :id AND status = 'PENDING'
+                        SET status = :next, updated_at = now()
+                        WHERE id = :id AND status IN (:allowedFrom)
                         RETURNING *
                         """)
                 .param("id", id)
+                .param("next", next.name())
+                .param("allowedFrom", allowedFrom)
                 .query(TRANSFER)
                 .optional();
     }

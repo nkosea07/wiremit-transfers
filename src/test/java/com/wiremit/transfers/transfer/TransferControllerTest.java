@@ -1,5 +1,6 @@
 package com.wiremit.transfers.transfer;
 
+import com.wiremit.transfers.common.IdempotencyKeyReusedException;
 import com.wiremit.transfers.common.NotFoundException;
 import com.wiremit.transfers.common.TransferNotCancellableException;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -44,7 +46,7 @@ class TransferControllerTest {
 
     @Test
     void createReturns201WithLocationAndBody() throws Exception {
-        when(service.create(any())).thenReturn(pendingTransfer(13));
+        when(service.create(any(), any())).thenReturn(new CreatedTransfer(pendingTransfer(13), false));
 
         postTransfer("""
                 {"customerId": 1, "recipientId": 2, "amount": 100.00}""")
@@ -57,7 +59,43 @@ class TransferControllerTest {
                 // money keeps its two decimals on the wire
                 .andExpect(content().string(containsString("\"amount\":100.00")))
                 .andExpect(content().string(containsString("\"fee\":3.00")))
-                .andExpect(content().string(containsString("\"total\":103.00")));
+                .andExpect(content().string(containsString("\"total\":103.00")))
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+    }
+
+    @Test
+    void idempotencyKeyHeaderIsPassedToTheService() throws Exception {
+        when(service.create(any(), eq("key-1"))).thenReturn(new CreatedTransfer(pendingTransfer(13), false));
+
+        mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", "key-1")
+                        .content(body("100.00")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void replayedCreateReturns201WithReplayHeader() throws Exception {
+        when(service.create(any(), eq("key-1"))).thenReturn(new CreatedTransfer(pendingTransfer(13), true));
+
+        mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", "key-1")
+                        .content(body("100.00")))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/transfers/13"))
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(13));
+    }
+
+    @Test
+    void reusedIdempotencyKeyReturns422() throws Exception {
+        when(service.create(any(), eq("key-1"))).thenThrow(new IdempotencyKeyReusedException());
+
+        mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", "key-1")
+                        .content(body("200.00")))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Idempotency-Key was already used with a different request"));
     }
 
     @Test

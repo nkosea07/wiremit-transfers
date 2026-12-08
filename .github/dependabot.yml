@@ -1,0 +1,35 @@
+# Weekly dependency update PRs. CI (tests + compose smoke test) runs on each one before it can be merged.
+# Major versions are ignored for Maven and npm: those are planned upgrades (e.g. Spring Boot 3 -> 4,
+# React 18 -> 19), not weekly churn. Security fixes still arrive through Dependabot security updates.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: "/"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker      # API image: eclipse-temurin base images
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker      # web image: node and nginx base images
+    directory: "/web"
+    schedule:
+      interval: weekly

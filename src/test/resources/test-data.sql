@@ -1,5 +1,5 @@
 -- Small, fixed data set for the integration tests. Runs before every test.
-TRUNCATE transfers, recipients, customers RESTART IDENTITY CASCADE;
+TRUNCATE idempotency_keys, transfers, recipients, customers RESTART IDENTITY CASCADE;
 
 INSERT INTO customers (full_name, email) VALUES
     ('Tendai Moyo',    'tendai.moyo@example.com'),     -- id 1

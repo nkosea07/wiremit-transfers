@@ -1,5 +1,8 @@
 package com.wiremit.transfers.health;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -17,6 +20,7 @@ import javax.sql.DataSource;
  * while Actuator answers {"status": "UP"}.
  */
 @RestController
+@Tag(name = "Health")
 public class HealthController {
 
     private static final Logger log = LoggerFactory.getLogger(HealthController.class);
@@ -31,6 +35,9 @@ public class HealthController {
     }
 
     @GetMapping("/health")
+    @Operation(summary = "Service and database health")
+    @ApiResponse(responseCode = "200", description = "Up: {\"status\":\"ok\"}")
+    @ApiResponse(responseCode = "503", description = "Database unreachable: {\"status\":\"error\",\"detail\":\"database unreachable\"}")
     public ResponseEntity<HealthResponse> health() {
         try {
             jdbc.sql("SELECT 1").query(Integer.class).single();

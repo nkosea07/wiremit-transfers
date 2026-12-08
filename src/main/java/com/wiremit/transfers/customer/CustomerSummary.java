@@ -1,4 +1,8 @@
 package com.wiremit.transfers.customer;
 
-public record CustomerSummary(long id, String fullName) {
+import io.swagger.v3.oas.annotations.media.Schema;
+
+public record CustomerSummary(
+        @Schema(example = "1") long id,
+        @Schema(example = "Tendai Moyo") String fullName) {
 }

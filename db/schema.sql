@@ -35,6 +35,17 @@ CREATE TABLE transfers (
         FOREIGN KEY (recipient_id, customer_id) REFERENCES recipients (id, customer_id)
 );
 
+-- Idempotency-Key on POST /transfers: a retried request returns the transfer it already created.
+-- Keys are scoped per customer, so two customers can never collide on (or probe) each other's keys.
+CREATE TABLE idempotency_keys (
+    idempotency_key  VARCHAR(64)  NOT NULL,
+    customer_id      BIGINT       NOT NULL REFERENCES customers (id),
+    request_hash     CHAR(64)     NOT NULL,           -- SHA-256 of the canonical request body
+    transfer_id      BIGINT       NOT NULL REFERENCES transfers (id),
+    created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (customer_id, idempotency_key)
+);
+
 -- GET /customers/{id}/transfers: filter by customer, newest first
 CREATE INDEX idx_transfers_customer_created ON transfers (customer_id, created_at DESC);
 -- Query (a): partial index, only PENDING rows
