@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from './api'
 import { CustomerPicker } from './components/CustomerPicker'
 import { ErrorBanner } from './components/ErrorBanner'
+import { TransferForm } from './components/TransferForm'
 import type { Recipient } from './types'
 
 export default function App() {
@@ -38,7 +39,8 @@ export default function App() {
       {customerId === null ? (
         <p className="muted">Choose a customer to send money and see their transfers.</p>
       ) : (
-        <p className="muted">{recipients.length} saved recipient(s).</p>
+        // key: a different customer gets a fresh, empty form
+        <TransferForm key={customerId} customerId={customerId} recipients={recipients} onCreated={() => {}} />
       )}
     </main>
   )
