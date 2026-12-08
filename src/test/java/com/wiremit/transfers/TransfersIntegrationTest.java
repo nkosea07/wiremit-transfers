@@ -1,0 +1,265 @@
+package com.wiremit.transfers;
+
+import com.wiremit.transfers.common.TransferNotCancellableException;
+import com.wiremit.transfers.transfer.TransferService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.jdbc.Sql;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
+
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Full stack against a real PostgreSQL 16, loaded with the same db/schema.sql that Compose uses.
+ * test-data.sql truncates and re-seeds before every test, so tests are independent.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+@Sql("/test-data.sql")
+class TransfersIntegrationTest {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withCommand("postgres", "-c", "timezone=UTC")
+            .withCopyFileToContainer(MountableFile.forHostPath("db/schema.sql"),
+                    "/docker-entrypoint-initdb.d/01-schema.sql");
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    @Autowired
+    TransferService transferService;
+
+    // ---------- health ----------
+
+    @Test
+    void healthIsOkWhenDatabaseIsUp() throws Exception {
+        mvc.perform(get("/health"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"status\":\"ok\"}", true));
+    }
+
+    // ---------- create ----------
+
+    @Test
+    void createSavesAPendingTransferWithFeeAndTotal() throws Exception {
+        postTransfer(1, 3, "100.00")
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/transfers/5"))
+                .andExpect(jsonPath("$.id").value(5))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.createdAt", endsWith("Z")))
+                .andExpect(content().string(containsString("\"amount\":100.00")))
+                .andExpect(content().string(containsString("\"fee\":3.00")))
+                .andExpect(content().string(containsString("\"total\":103.00")));
+
+        // and it really is in the database
+        mvc.perform(get("/transfers/5"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"total\":103.00")));
+    }
+
+    @Test
+    void createAppliesTheMinimumFee() throws Exception {
+        postTransfer(1, 1, "50")
+                .andExpect(status().isCreated())
+                .andExpect(content().string(containsString("\"amount\":50.00")))
+                .andExpect(content().string(containsString("\"fee\":2.00")))
+                .andExpect(content().string(containsString("\"total\":52.00")));
+    }
+
+    @Test
+    void createWithUnknownCustomerReturns400() throws Exception {
+        postTransfer(99, 1, "100.00")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.customerId").value("customer 99 does not exist"));
+    }
+
+    @Test
+    void createWithAnotherCustomersRecipientReturns400AndSavesNothing() throws Exception {
+        postTransfer(1, 2, "100.00")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.recipientId")
+                        .value("recipient 2 is not a saved recipient of customer 1"));
+
+        assertThat(transferCount()).isEqualTo(4);
+    }
+
+    @Test
+    void createWithAmountOutOfRangeReturns400() throws Exception {
+        postTransfer(1, 1, "1000.01")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.amount").value("amount must be between 10.00 and 1000.00 USD"));
+    }
+
+    // ---------- get ----------
+
+    @Test
+    void getReturnsTheTransfer() throws Exception {
+        mvc.perform(get("/transfers/2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-02T10:00:00Z"));
+    }
+
+    @Test
+    void getUnknownTransferReturns404() throws Exception {
+        mvc.perform(get("/transfers/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Transfer 99 not found"));
+    }
+
+    // ---------- cancel ----------
+
+    @Test
+    void cancelSucceedsOnceThenConflicts() throws Exception {
+        mvc.perform(patch("/transfers/1/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mvc.perform(patch("/transfers/1/cancel"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Transfer 1 is CANCELLED and cannot be cancelled"));
+    }
+
+    @Test
+    void cancelOfPaidTransferConflicts() throws Exception {
+        mvc.perform(patch("/transfers/2/cancel"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Transfer 2 is PAID and cannot be cancelled"));
+    }
+
+    @Test
+    void cancelOfUnknownTransferReturns404() throws Exception {
+        mvc.perform(patch("/transfers/99/cancel")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void concurrentCancelsSucceedExactlyOnce() throws Exception {
+        Callable<Boolean> cancel = () -> {
+            try {
+                transferService.cancel(1);
+                return true;
+            } catch (TransferNotCancellableException e) {
+                return false;
+            }
+        };
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            int successes = 0;
+            for (Future<Boolean> result : pool.invokeAll(List.of(cancel, cancel))) {
+                if (result.get()) {
+                    successes++;
+                }
+            }
+            assertThat(successes).isEqualTo(1);
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    // ---------- list ----------
+
+    @Test
+    void listReturnsNewestFirst() throws Exception {
+        mvc.perform(get("/customers/1/transfers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", contains(3, 2, 1)));
+    }
+
+    @Test
+    void listFiltersByStatusCaseInsensitively() throws Exception {
+        mvc.perform(get("/customers/1/transfers").param("status", "pending"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", contains(3, 1)));
+    }
+
+    @Test
+    void listForUnknownCustomerReturns404() throws Exception {
+        mvc.perform(get("/customers/99/transfers")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void listWithInvalidStatusReturns400() throws Exception {
+        mvc.perform(get("/customers/1/transfers").param("status", "SENT"))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ---------- supporting endpoints for the web UI ----------
+
+    @Test
+    void customersAreListedByName() throws Exception {
+        mvc.perform(get("/customers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].fullName", contains("Farai Ndlovu", "Rudo Chikwanha", "Tendai Moyo")));
+    }
+
+    @Test
+    void recipientsOfACustomerAreListed() throws Exception {
+        mvc.perform(get("/customers/1/recipients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].fullName", contains("Nyasha Moyo", "Tatenda Moyo")))
+                .andExpect(jsonPath("$[1].countryCode").value("ZA"));
+
+        mvc.perform(get("/customers/99/recipients")).andExpect(status().isNotFound());
+    }
+
+    // ---------- the database's own guarantees ----------
+
+    @Test
+    void compositeForeignKeyRejectsAnotherCustomersRecipientEvenInRawSql() {
+        // Bypasses the API entirely: customer 1 paying Rudo's recipient (id 2).
+        assertThatThrownBy(() -> jdbc.sql("""
+                        INSERT INTO transfers (customer_id, recipient_id, amount, fee, total)
+                        VALUES (1, 2, 100.00, 3.00, 103.00)
+                        """).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_recipient_belongs_to_customer");
+    }
+
+    // ---------- helpers ----------
+
+    private ResultActions postTransfer(long customerId, long recipientId, String amount) throws Exception {
+        String json = "{\"customerId\": %d, \"recipientId\": %d, \"amount\": %s}"
+                .formatted(customerId, recipientId, amount);
+        return mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private int transferCount() {
+        return jdbc.sql("SELECT count(*) FROM transfers").query(Integer.class).single();
+    }
+}
