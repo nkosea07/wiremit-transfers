@@ -84,7 +84,8 @@ class AccountIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void seedCustomersWithoutAPasswordCannotSignIn() throws Exception {
+    void customersWithoutAPasswordCannotSignIn() throws Exception {
+        // test-data.sql customers have no password_hash: never registered for sign-in
         browser().fetchCsrfToken().postJson("/auth/login", """
                         {"email": "tendai.moyo@example.com", "password": "anything-at-all"}""")
                 .andExpect(status().isUnauthorized());

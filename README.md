@@ -25,9 +25,18 @@ docker compose up --build         # db, then api once db is healthy, then web on
 curl localhost:8080/health        # {"status":"ok"}
 ```
 
-Then open **http://localhost:3000** and **create an account** (the seeded demo customers have no passwords,
-so they can't sign in), or open **http://localhost:8080/swagger-ui.html** for interactive API docs
-(OpenAPI spec at `/v3/api-docs`).
+Then open **http://localhost:3000** and sign in as a seeded demo customer, or create your own account.
+**http://localhost:8080/swagger-ui.html** has interactive API docs (OpenAPI spec at `/v3/api-docs`).
+
+| Demo sign-in (password `wiremit-demo-2026` for all) | What you'll see |
+|---|---|
+| `tendai.moyo@example.com` | 2 recipients; transfers PENDING and PAID, including two you can cancel |
+| `rudo.chikwanha@example.com` | a FAILED transfer among PENDING and PAID ones |
+| `farai.ndlovu@example.com` | a CANCELLED transfer among PENDING and PAID ones |
+| `chipo.mutasa@example.com` | one recipient and no transfers (the empty state) |
+
+These are fake demo accounts; the seed stores only Argon2id hashes of the password. Change or remove them before
+any real deployment.
 
 > The session cookie is `Secure` (sent over HTTPS only). Chrome, Edge and Firefox accept it on
 > `http://localhost`; to try the UI over plain HTTP on another host name, or in Safari, set
@@ -345,7 +354,8 @@ Production upgrades not done yet, roughly in priority order:
 8. "This month" = calendar month in UTC. Timestamps are `TIMESTAMPTZ`; Postgres runs with `timezone=UTC`.
 9. Monthly totals (query b) exclude `CANCELLED` and `FAILED`. They include `PENDING` and `PAID`; the query's comment shows the one-line change for PAID only.
 10. Invalid `?status=` value → 400; the status filter is case-insensitive.
-11. The seeded demo customers have no password, so they can't sign in. To use the web UI, create an account.
+11. The seeded customers are demo accounts with one shared, documented password (`wiremit-demo-2026`), so the seeded
+    transfers can be seen in the web UI. Each still sees only their own data.
 12. A recipient's payout is a mobile-wallet number. Bank-account payouts would need extra fields.
 
 ## Note: re-running the seed

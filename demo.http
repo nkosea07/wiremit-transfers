@@ -87,12 +87,12 @@ GET {{host}}/auth/csrf
 
 > {% client.global.set("csrf", response.body.token); %}
 
-### 16. Register -> 201 and signed in (use a new email each run)
-POST {{host}}/auth/register
+### 16. Sign in as seeded demo customer Tendai Moyo (customer 1) -> 200
+POST {{host}}/auth/login
 Content-Type: application/json
 X-CSRF-TOKEN: {{csrf}}
 
-{ "fullName": "Demo Customer", "email": "demo.customer@example.com", "password": "correct-horse-battery" }
+{ "email": "tendai.moyo@example.com", "password": "wiremit-demo-2026" }
 
 ### 17. Signing in gave a new session, and with it a new CSRF token
 GET {{host}}/auth/csrf
@@ -108,11 +108,14 @@ X-CSRF-TOKEN: {{csrf}}
 
 > {% client.global.set("recipientId", response.body.id); %}
 
-### 19. My recipients
+### 19. My recipients (Tendai's two seeded ones plus the new one), numbers masked
 GET {{host}}/account/recipients
 
-### 20. Seed customer 1's recipient is not mine -> 404, exactly like a recipient that doesn't exist
-GET {{host}}/account/recipients/1
+### 20. Rudo's recipient (id 3) is not mine -> 404, exactly like a recipient that doesn't exist
+GET {{host}}/account/recipients/3
+
+### 20b. My transfers, including the seeded PENDING and PAID ones
+GET {{host}}/account/transfers
 
 ### 21. Record a transfer to my recipient -> 201 PENDING (no payment provider is connected)
 POST {{host}}/account/transfers

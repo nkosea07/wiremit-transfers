@@ -7,11 +7,18 @@
 -- Fees follow the rule: 3% of amount, rounded HALF_UP to cents, minimum 2.00.
 
 -- 4 customers: 3 send money, Chipo (id 4) has never sent a transfer -> query (c)
-INSERT INTO customers (full_name, email, phone) VALUES
-    ('Tendai Moyo',     'tendai.moyo@example.com',     '+263771000001'),  -- id 1
-    ('Rudo Chikwanha',  'rudo.chikwanha@example.com',  '+263772000002'),  -- id 2
-    ('Farai Ndlovu',    'farai.ndlovu@example.com',    '+263773000003'),  -- id 3
-    ('Chipo Mutasa',    'chipo.mutasa@example.com',    NULL);             -- id 4
+-- Demo sign-in: every seeded customer can sign in to the web UI with the password "wiremit-demo-2026"
+-- (fake accounts, documented in the README). Only Argon2id hashes are stored, each with its own salt,
+-- made with the same encoder the app uses (Spring Security Argon2PasswordEncoder, v5.8 defaults).
+INSERT INTO customers (full_name, email, phone, password_hash) VALUES
+    ('Tendai Moyo',     'tendai.moyo@example.com',     '+263771000001',
+     '$argon2id$v=19$m=16384,t=2,p=1$xy9xow+sTKhqx4AKBP0e2w$OmIp1l8ElLCSDsgOQ+R9e87WRrz8yVNvrrf5CfCKc4U'),  -- id 1
+    ('Rudo Chikwanha',  'rudo.chikwanha@example.com',  '+263772000002',
+     '$argon2id$v=19$m=16384,t=2,p=1$tCJe5qWO4VXPxCNSGoAOeg$hIwOlKvOijgEq+sDHjJpej2u/6zJe+ZVuFRSue2Rwps'),  -- id 2
+    ('Farai Ndlovu',    'farai.ndlovu@example.com',    '+263773000003',
+     '$argon2id$v=19$m=16384,t=2,p=1$lsrjLoydeewYt2kbPr6SKQ$aa/nL8oqkrZJLodcVEKpjFWK+h7yS1At3YgfIB25EBs'),  -- id 3
+    ('Chipo Mutasa',    'chipo.mutasa@example.com',    NULL,
+     '$argon2id$v=19$m=16384,t=2,p=1$eWZR0oWtbWxgBS9LGepp8g$QhuDtTHDYlNzffTW29Fszr6vBYROuA2vKDD+XzF0hYQ');  -- id 4
 
 -- 5 recipients: Tendai has 2; Chipo has one saved but has never used it
 INSERT INTO recipients (customer_id, full_name, phone, country_code) VALUES
