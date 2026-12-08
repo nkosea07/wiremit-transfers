@@ -24,7 +24,8 @@ docker compose up --build         # db, then api once db is healthy, then web on
 curl localhost:8080/health        # {"status":"ok"}
 ```
 
-Then open **http://localhost:3000** for the web UI.
+Then open **http://localhost:3000** for the web UI, or **http://localhost:8080/swagger-ui.html** for interactive
+API docs (OpenAPI spec at `/v3/api-docs`).
 
 Schema and seed data load automatically the first time the database volume is created.
 **To reset the data, run `docker compose down -v`**: Postgres only runs its init scripts on an empty volume.
@@ -205,6 +206,9 @@ fields are unchanged.
   it is short and plain; otherwise a UUID is generated. The id appears on every log line and in every error body as
   `requestId`, so a support ticket can be matched to its logs. One access-log line per request records the method, path,
   status and duration, and never the request or response bodies, which contain personal data.
+- **OpenAPI spec and Swagger UI.** The docs are generated from the code, so they can't drift from it: a summary, the
+  real status codes (with the problem-details body for errors) and example values on every endpoint. A reviewer can
+  try the API from the browser. The two supporting endpoints are labelled as beyond the brief.
 
 ## Assumptions
 
@@ -234,5 +238,3 @@ docker compose down -v && docker compose up --build
 - **Flyway migrations** instead of a single `schema.sql`.
 - **UUID public ids** instead of guessable sequential ids.
 - **A payment worker with an outbox**, to move transfers to `PAID` / `FAILED` reliably.
-- **Structured logging with request ids** for tracing a request across services.
-- **OpenAPI / Swagger UI** documentation generated from the code.

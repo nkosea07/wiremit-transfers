@@ -240,6 +240,28 @@ class TransfersIntegrationTest {
         mvc.perform(get("/customers/99/recipients")).andExpect(status().isNotFound());
     }
 
+    // ---------- OpenAPI ----------
+
+    @Test
+    void openApiSpecDocumentsTheEndpoints() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.title").value("Wiremit Transfers API"))
+                .andExpect(jsonPath("$.paths['/transfers'].post.responses['201']").exists())
+                .andExpect(jsonPath("$.paths['/transfers/{id}/cancel'].patch.responses['409']"
+                        + ".content['application/problem+json']").exists())
+                .andExpect(jsonPath("$.paths['/health'].get.responses['503']").exists())
+                .andExpect(jsonPath("$.paths['/customers'].get.description")
+                        .value("Supporting endpoint for the web UI (beyond the brief)."));
+    }
+
+    @Test
+    void swaggerUiIsServed() throws Exception {
+        mvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("swagger-ui/index.html")));
+    }
+
     // ---------- request id ----------
 
     @Test

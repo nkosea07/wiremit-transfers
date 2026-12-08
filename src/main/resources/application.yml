@@ -17,6 +17,14 @@ spring:
     mapper:
       allow-coercion-of-scalars: false  # "amount": "100" (a string) is rejected
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+  # Document only the status codes each endpoint declares, not every error ApiExceptionHandler can produce.
+  override-with-generic-response: false
+
 logging:
   pattern:
     # Spring's default line, with the request id after the level: "INFO [3f2c…] ..."
