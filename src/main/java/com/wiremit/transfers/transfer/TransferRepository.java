@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 @Repository
 public class TransferRepository {
@@ -41,5 +42,12 @@ public class TransferRepository {
                 .param("status", TransferStatus.PENDING.name())
                 .query(TRANSFER)
                 .single();
+    }
+
+    public Optional<Transfer> findById(long id) {
+        return jdbc.sql("SELECT * FROM transfers WHERE id = :id")
+                .param("id", id)
+                .query(TRANSFER)
+                .optional();
     }
 }

@@ -1,5 +1,6 @@
 package com.wiremit.transfers.transfer;
 
+import com.wiremit.transfers.common.NotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -17,6 +18,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -39,9 +41,7 @@ class TransferControllerTest {
 
     @Test
     void createReturns201WithLocationAndBody() throws Exception {
-        when(service.create(any())).thenReturn(new Transfer(13, 1, 2,
-                new BigDecimal("100.00"), new BigDecimal("3.00"), new BigDecimal("103.00"),
-                TransferStatus.PENDING, CREATED_AT, CREATED_AT));
+        when(service.create(any())).thenReturn(pendingTransfer(13));
 
         postTransfer("""
                 {"customerId": 1, "recipientId": 2, "amount": 100.00}""")
@@ -111,6 +111,44 @@ class TransferControllerTest {
                 .andExpect(jsonPath("$.title").value("Invalid request"))
                 .andExpect(jsonPath("$.detail").value("Request body is missing or is not valid JSON"));
         verifyNoInteractions(service);
+    }
+
+    // ---------- GET /transfers/{id} ----------
+
+    @Test
+    void getReturnsTheTransfer() throws Exception {
+        when(service.get(13)).thenReturn(pendingTransfer(13));
+
+        mvc.perform(get("/transfers/13"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(13))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
+    void getUnknownIdReturns404() throws Exception {
+        when(service.get(99)).thenThrow(new NotFoundException("Transfer 99 not found"));
+
+        mvc.perform(get("/transfers/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Transfer 99 not found"))
+                .andExpect(jsonPath("$.instance").value("/transfers/99"));
+    }
+
+    @Test
+    void getNonNumericIdReturns400() throws Exception {
+        mvc.perform(get("/transfers/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("id must be a number"));
+        verifyNoInteractions(service);
+    }
+
+    // ---------- helpers ----------
+
+    static Transfer pendingTransfer(long id) {
+        return new Transfer(id, 1, 2, new BigDecimal("100.00"), new BigDecimal("3.00"),
+                new BigDecimal("103.00"), TransferStatus.PENDING, CREATED_AT, CREATED_AT);
     }
 
     private ResultActions postTransfer(String json) throws Exception {

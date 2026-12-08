@@ -1,6 +1,7 @@
 package com.wiremit.transfers.transfer;
 
 import com.wiremit.transfers.common.InvalidTransferException;
+import com.wiremit.transfers.common.NotFoundException;
 import com.wiremit.transfers.customer.CustomerRepository;
 import com.wiremit.transfers.customer.RecipientRepository;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -75,6 +77,17 @@ class TransferServiceTest {
                 .thenReturn(saved);
 
         assertThat(service.create(request(1, 2, amount))).isSameAs(saved);
+    }
+
+    // ---------- get ----------
+
+    @Test
+    void getUnknownIdThrowsNotFound() {
+        when(transfers.findById(99)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.get(99))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Transfer 99 not found");
     }
 
     // ---------- helpers ----------

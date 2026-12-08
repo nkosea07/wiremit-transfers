@@ -1,6 +1,7 @@
 package com.wiremit.transfers.transfer;
 
 import com.wiremit.transfers.common.InvalidTransferException;
+import com.wiremit.transfers.common.NotFoundException;
 import com.wiremit.transfers.customer.CustomerRepository;
 import com.wiremit.transfers.customer.RecipientRepository;
 import com.wiremit.transfers.fee.FeeCalculator;
@@ -41,5 +42,10 @@ public class TransferService {
         BigDecimal fee = FeeCalculator.calculateFee(request.amount());
         BigDecimal total = request.amount().add(fee);
         return transfers.insert(customerId, recipientId, request.amount(), fee, total);
+    }
+
+    public Transfer get(long id) {
+        return transfers.findById(id)
+                .orElseThrow(() -> new NotFoundException("Transfer " + id + " not found"));
     }
 }
