@@ -77,3 +77,56 @@ Content-Type: application/json
 Idempotency-Key: demo-retry-1
 
 { "customerId": 1, "recipientId": 1, "amount": 30.00 }
+
+### ---- Customer account (beyond the brief) ----
+### The IntelliJ HTTP Client keeps the session cookie between requests. The cookie is Secure: if your client
+### won't send it over http://localhost, set SESSION_COOKIE_SECURE=false in .env for local testing only.
+
+### 15. Get a CSRF token (needed on every POST/PUT/PATCH/DELETE below)
+GET {{host}}/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+### 16. Sign in as seeded demo customer Tendai Moyo (customer 1) -> 200
+POST {{host}}/auth/login
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "email": "tendai.moyo@example.com", "password": "wiremit-demo-2026" }
+
+### 17. Signing in gave a new session, and with it a new CSRF token
+GET {{host}}/auth/csrf
+
+> {% client.global.set("csrf", response.body.token); %}
+
+### 18. Add a recipient -> 201; the number comes back masked: "•••• 0011"
+POST {{host}}/account/recipients
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "fullName": "Nyasha Moyo", "countryCode": "ZW", "phone": "+263 77 400 0011" }
+
+> {% client.global.set("recipientId", response.body.id); %}
+
+### 19. My recipients (Tendai's two seeded ones plus the new one), numbers masked
+GET {{host}}/account/recipients
+
+### 20. Rudo's recipient (id 3) is not mine -> 404, exactly like a recipient that doesn't exist
+GET {{host}}/account/recipients/3
+
+### 20b. My transfers, including the seeded PENDING and PAID ones
+GET {{host}}/account/transfers
+
+### 21. Record a transfer to my recipient -> 201 PENDING (no payment provider is connected)
+POST {{host}}/account/transfers
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "recipientId": {{recipientId}}, "amount": 100.00 }
+
+### 22. Sign out -> 204: the session ends on the server
+POST {{host}}/auth/logout
+X-CSRF-TOKEN: {{csrf}}
+
+### 23. After signing out -> 401
+GET {{host}}/account

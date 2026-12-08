@@ -5,7 +5,6 @@ import { type Recipient, type Transfer, type TransferStatus, TRANSFER_STATUSES }
 import { ErrorBanner } from './ErrorBanner'
 
 interface Props {
-  customerId: number
   recipients: Recipient[]
   refreshKey: number // bumped by the parent to force a reload
   onChanged: () => void
@@ -15,10 +14,10 @@ function label(status: TransferStatus): string {
   return status.charAt(0) + status.slice(1).toLowerCase() // PENDING -> Pending
 }
 
-export function TransferTable({ customerId, recipients, refreshKey, onChanged }: Props) {
+export function TransferTable({ recipients, refreshKey, onChanged }: Props) {
   const [status, setStatus] = useState<TransferStatus | ''>('') // '' = all
   const [transfers, setTransfers] = useState<Transfer[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [cancellingId, setCancellingId] = useState<number | null>(null)
@@ -28,14 +27,14 @@ export function TransferTable({ customerId, recipients, refreshKey, onChanged }:
     setLoading(true)
     setLoadError(null)
     api
-      .listTransfers(customerId, status || undefined)
+      .listTransfers(status || undefined)
       .then((list) => current && setTransfers(list))
       .catch((e: Error) => current && setLoadError(`Could not load transfers: ${e.message}`))
       .finally(() => current && setLoading(false))
     return () => {
       current = false
     }
-  }, [customerId, status, refreshKey])
+  }, [status, refreshKey])
 
   async function cancel(id: number) {
     setCancellingId(id)
@@ -51,12 +50,13 @@ export function TransferTable({ customerId, recipients, refreshKey, onChanged }:
     }
   }
 
-  const recipientName = (id: number) => recipients.find((r) => r.id === id)?.fullName ?? `#${id}`
+  // A recipient the customer has since removed is no longer in the list, but its transfers stay.
+  const recipientName = (id: number) => recipients.find((r) => r.id === id)?.fullName ?? 'Removed recipient'
 
   return (
-    <section className="card">
+    <section className="panel" aria-labelledby="transfers-title" aria-busy={loading}>
       <div className="toolbar">
-        <h2>Transfers</h2>
+        <h2 id="transfers-title">Your transfers</h2>
         <div>
           <label htmlFor="status-filter">Status</label>
           <select
@@ -77,18 +77,20 @@ export function TransferTable({ customerId, recipients, refreshKey, onChanged }:
       <ErrorBanner message={loadError} />
       <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />
 
+      {loading && transfers.length === 0 && <p className="muted" role="status">Loading transfers…</p>}
       <div className="table-wrap">
         <table>
+          <caption className="visually-hidden">Your transfers, newest first</caption>
           <thead>
             <tr>
-              <th>ID</th>
-              <th>Recipient</th>
-              <th className="money">Amount</th>
-              <th className="money">Fee</th>
-              <th className="money">Total</th>
-              <th>Status</th>
-              <th>Created</th>
-              <th aria-label="Actions" />
+              <th scope="col">ID</th>
+              <th scope="col">Recipient</th>
+              <th scope="col" className="money">Amount</th>
+              <th scope="col" className="money">Fee</th>
+              <th scope="col" className="money">Total</th>
+              <th scope="col">Status</th>
+              <th scope="col">Created</th>
+              <th scope="col"><span className="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -107,7 +109,8 @@ export function TransferTable({ customerId, recipients, refreshKey, onChanged }:
                   {t.status === 'PENDING' && (
                     <button
                       type="button"
-                      className="secondary-button"
+                      className="button-secondary button-secondary-danger"
+                      aria-label={`Cancel transfer ${t.id}`}
                       onClick={() => cancel(t.id)}
                       disabled={cancellingId === t.id}
                     >
@@ -119,8 +122,8 @@ export function TransferTable({ customerId, recipients, refreshKey, onChanged }:
             ))}
             {!loading && transfers.length === 0 && (
               <tr>
-                <td colSpan={8} className="muted">
-                  No transfers{status ? ` with status ${label(status)}` : ''}.
+                <td colSpan={8} className="empty">
+                  {status ? `No ${label(status).toLowerCase()} transfers.` : 'No transfers yet.'}
                 </td>
               </tr>
             )}

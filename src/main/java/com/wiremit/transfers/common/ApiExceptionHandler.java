@@ -4,9 +4,10 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
@@ -15,9 +16,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
+
+import static com.wiremit.transfers.common.Problems.invalidRequest;
 
 /** Turns every error into an RFC 7807 ProblemDetail, so clients see one error shape. */
 @RestControllerAdvice
@@ -40,15 +42,18 @@ public class ApiExceptionHandler {
         if (ex.getCause() instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
             String field = mismatch.getPath().get(mismatch.getPath().size() - 1).getFieldName();
             if (field != null) {
-                return invalidRequest("One or more fields are invalid",
-                        Map.of(field, field + " must be a number"), request);
+                boolean numeric = mismatch.getTargetType() != null
+                        && (Number.class.isAssignableFrom(mismatch.getTargetType())
+                            || mismatch.getTargetType().isPrimitive());
+                String message = field + (numeric ? " must be a number" : " has an invalid value");
+                return invalidRequest("One or more fields are invalid", Map.of(field, message), request);
             }
         }
         return invalidRequest("Request body is missing or is not valid JSON", null, request);
     }
 
-    @ExceptionHandler(InvalidTransferException.class)
-    ProblemDetail handleInvalidTransfer(InvalidTransferException ex, HttpServletRequest request) {
+    @ExceptionHandler(InvalidInputException.class)
+    ProblemDetail handleInvalidInput(InvalidInputException ex, HttpServletRequest request) {
         return invalidRequest(ex.getMessage(), Map.of(ex.getField(), ex.getMessage()), request);
     }
 
@@ -58,48 +63,47 @@ public class ApiExceptionHandler {
         return invalidRequest(ex.getName() + " must be a number", null, request);
     }
 
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ProblemDetail handleInvalidCredentials(InvalidCredentialsException ex, HttpServletRequest request) {
+        return Problems.of(HttpStatus.UNAUTHORIZED, ex.getMessage(), request);
+    }
+
     @ExceptionHandler(NotFoundException.class)
     ProblemDetail handleNotFound(NotFoundException ex, HttpServletRequest request) {
-        return problem(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+        return Problems.of(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail handleConflict(ConflictException ex, HttpServletRequest request) {
+        ProblemDetail problem = Problems.of(HttpStatus.CONFLICT, ex.getMessage(), request);
+        problem.setProperty("errors", Map.of(ex.getField(), ex.getMessage()));
+        return problem;
     }
 
     @ExceptionHandler(TransferNotCancellableException.class)
     ProblemDetail handleNotCancellable(TransferNotCancellableException ex, HttpServletRequest request) {
-        return problem(HttpStatus.CONFLICT, ex.getMessage(), request);
+        return Problems.of(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
 
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     ProblemDetail handleIdempotencyKeyReused(IdempotencyKeyReusedException ex, HttpServletRequest request) {
-        return problem(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+        return Problems.of(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<ProblemDetail> handleTooManyRequests(TooManyRequestsException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(Problems.of(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request));
     }
 
     @ExceptionHandler(Exception.class)
     ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request) {
         // Spring's own web errors (unknown path 404, wrong method 405, ...) already carry the right status.
         if (ex instanceof ErrorResponse errorResponse) {
-            return withInstance(errorResponse.getBody(), request);
+            return Problems.withRequestInfo(errorResponse.getBody(), request);
         }
         log.error("Unexpected error on {} {}", request.getMethod(), request.getRequestURI(), ex);
-        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", request);
-    }
-
-    private ProblemDetail invalidRequest(String detail, Map<String, String> errors, HttpServletRequest request) {
-        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, detail, request);
-        problem.setTitle("Invalid request");
-        if (errors != null) {
-            problem.setProperty("errors", errors);
-        }
-        return problem;
-    }
-
-    private ProblemDetail problem(HttpStatus status, String detail, HttpServletRequest request) {
-        return withInstance(ProblemDetail.forStatusAndDetail(status, detail), request);
-    }
-
-    private ProblemDetail withInstance(ProblemDetail problem, HttpServletRequest request) {
-        problem.setInstance(URI.create(request.getRequestURI()));
-        // Lets a client quote the id from an error, and lets us find the matching log lines.
-        problem.setProperty("requestId", MDC.get(RequestIdFilter.MDC_KEY));
-        return problem;
+        return Problems.of(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", request);
     }
 }

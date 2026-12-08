@@ -129,6 +129,19 @@ public class TransferService {
         });
     }
 
+    /** One of this customer's transfers. Another customer's transfer is reported as not found, never shown. */
+    public Transfer getForCustomer(long customerId, long id) {
+        return transfers.findById(id)
+                .filter(transfer -> transfer.customerId() == customerId)
+                .orElseThrow(() -> new NotFoundException("Transfer " + id + " not found"));
+    }
+
+    /** Cancel, but only one of this customer's own transfers. Ownership never changes, so checking first is safe. */
+    public Transfer cancelForCustomer(long customerId, long id) {
+        getForCustomer(customerId, id);
+        return cancel(id);
+    }
+
     /** status may be null, meaning all statuses. */
     public List<Transfer> listForCustomer(long customerId, TransferStatus status) {
         // Here the customer id is in the URL path, so unknown means 404.

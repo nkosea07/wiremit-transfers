@@ -5,21 +5,11 @@ import com.wiremit.transfers.transfer.CreateTransferRequest;
 import com.wiremit.transfers.transfer.TransferService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.jdbc.Sql;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.MountableFile;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -47,27 +37,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Full stack against a real PostgreSQL 16, loaded with the same db/schema.sql that Compose uses.
- * test-data.sql truncates and re-seeds before every test, so tests are independent.
+ * The brief's transfers API, full stack against a real PostgreSQL 16 (see PostgresIntegrationTest).
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Testcontainers
-@Sql("/test-data.sql")
-class TransfersIntegrationTest {
-
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
-            .withCommand("postgres", "-c", "timezone=UTC")
-            .withCopyFileToContainer(MountableFile.forHostPath("db/schema.sql"),
-                    "/docker-entrypoint-initdb.d/01-schema.sql");
-
-    @Autowired
-    MockMvc mvc;
-
-    @Autowired
-    JdbcClient jdbc;
+class TransfersIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     TransferService transferService;
@@ -228,25 +200,6 @@ class TransfersIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
-    // ---------- supporting endpoints for the web UI ----------
-
-    @Test
-    void customersAreListedByName() throws Exception {
-        mvc.perform(get("/customers"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].fullName", contains("Farai Ndlovu", "Rudo Chikwanha", "Tendai Moyo")));
-    }
-
-    @Test
-    void recipientsOfACustomerAreListed() throws Exception {
-        mvc.perform(get("/customers/1/recipients"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].fullName", contains("Nyasha Moyo", "Tatenda Moyo")))
-                .andExpect(jsonPath("$[1].countryCode").value("ZA"));
-
-        mvc.perform(get("/customers/99/recipients")).andExpect(status().isNotFound());
-    }
-
     // ---------- Idempotency-Key ----------
 
     @Test
@@ -339,8 +292,7 @@ class TransfersIntegrationTest {
                 .andExpect(jsonPath("$.paths['/transfers/{id}/cancel'].patch.responses['409']"
                         + ".content['application/problem+json']").exists())
                 .andExpect(jsonPath("$.paths['/health'].get.responses['503']").exists())
-                .andExpect(jsonPath("$.paths['/customers'].get.description")
-                        .value("Supporting endpoint for the web UI (beyond the brief)."));
+                .andExpect(jsonPath("$.paths['/account/recipients'].post").exists());
     }
 
     @Test
