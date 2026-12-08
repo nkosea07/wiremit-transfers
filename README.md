@@ -174,8 +174,8 @@ validation and by the database.
 - **Database constraints as the last safety net.** `CHECK` constraints cover the amount range, the allowed statuses and
   `total = amount + fee`. The fee formula itself is deliberately *not* a CHECK: fee policy will change, and a CHECK
   would then reject historical rows.
-- **Atomic cancel.** It runs as one statement, `UPDATE … SET status = 'CANCELLED' WHERE id = :id AND status = 'PENDING'
-  RETURNING *`, so there is no gap between reading and writing. Two simultaneous cancels can never both succeed,
+- **Atomic cancel.** It runs as one statement, `UPDATE … SET status = 'CANCELLED' WHERE id = :id AND status IN ('PENDING')
+  RETURNING *` (the allowed statuses come from the state machine), so there is no gap between reading and writing. Two simultaneous cancels can never both succeed,
   and an integration test proves it. If no row comes back, a lookup decides only between 404 and 409.
 - **`JdbcClient` with explicit SQL instead of JPA.** The brief is SQL-heavy, and explicit SQL keeps the API and
   `queries.sql` in one style. It makes the atomic cancel trivial and avoids ORM behaviour that would need explaining.
@@ -220,6 +220,10 @@ fields are unchanged.
   save its key. The loser's transaction, including its transfer, rolls back, and it then returns the winner's
   transfer; a test fires 8 at once and gets exactly one transfer. The web UI sends one key per submission and
   reuses it when you press Send again after a network failure.
+- **Explicit status state machine.** `TransferStatus.canTransitionTo` is the single place that allows
+  `PENDING → PAID | FAILED | CANCELLED` and makes the other three statuses terminal. All 16 combinations are
+  unit-tested. Every status change goes through one atomic `UPDATE … WHERE status IN (allowed sources)`, whose
+  list comes from the state machine, so a future payment worker can't bypass the rules or race a cancel.
 
 ## Assumptions
 

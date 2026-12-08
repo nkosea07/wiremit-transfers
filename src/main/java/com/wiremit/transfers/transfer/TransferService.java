@@ -121,9 +121,10 @@ public class TransferService {
     }
 
     public Transfer cancel(long id) {
-        return transfers.cancelIfPending(id).orElseThrow(() -> {
+        return transfers.transition(id, TransferStatus.CANCELLED).orElseThrow(() -> {
             // Nothing was updated. The lookup only chooses the error; it never changes data.
             Transfer existing = get(id); // throws NotFoundException -> 404
+            // It exists, so the state machine refused the move from its current status -> 409.
             return new TransferNotCancellableException(id, existing.status().name());
         });
     }
