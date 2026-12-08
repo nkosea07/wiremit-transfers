@@ -1,0 +1,12 @@
+# The API image needs only mvnw, .mvn, pom.xml and src.
+.git
+.github
+.idea
+.vscode
+target
+web
+db
+*.md
+*.http
+.env
+.env.*
