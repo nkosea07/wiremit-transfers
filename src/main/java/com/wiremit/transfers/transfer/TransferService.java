@@ -2,6 +2,7 @@ package com.wiremit.transfers.transfer;
 
 import com.wiremit.transfers.common.InvalidTransferException;
 import com.wiremit.transfers.common.NotFoundException;
+import com.wiremit.transfers.common.TransferNotCancellableException;
 import com.wiremit.transfers.customer.CustomerRepository;
 import com.wiremit.transfers.customer.RecipientRepository;
 import com.wiremit.transfers.fee.FeeCalculator;
@@ -47,5 +48,13 @@ public class TransferService {
     public Transfer get(long id) {
         return transfers.findById(id)
                 .orElseThrow(() -> new NotFoundException("Transfer " + id + " not found"));
+    }
+
+    public Transfer cancel(long id) {
+        return transfers.cancelIfPending(id).orElseThrow(() -> {
+            // Nothing was updated. The lookup only chooses the error; it never changes data.
+            Transfer existing = get(id); // throws NotFoundException -> 404
+            return new TransferNotCancellableException(id, existing.status().name());
+        });
     }
 }

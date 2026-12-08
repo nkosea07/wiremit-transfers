@@ -1,6 +1,7 @@
 package com.wiremit.transfers.transfer;
 
 import com.wiremit.transfers.common.NotFoundException;
+import com.wiremit.transfers.common.TransferNotCancellableException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -142,6 +144,36 @@ class TransferControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("id must be a number"));
         verifyNoInteractions(service);
+    }
+
+    // ---------- PATCH /transfers/{id}/cancel ----------
+
+    @Test
+    void cancelReturnsTheCancelledTransfer() throws Exception {
+        Transfer pending = pendingTransfer(13);
+        when(service.cancel(13)).thenReturn(new Transfer(13, 1, 2, pending.amount(), pending.fee(),
+                pending.total(), TransferStatus.CANCELLED, CREATED_AT, CREATED_AT));
+
+        mvc.perform(patch("/transfers/13/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    void cancelNonPendingReturns409() throws Exception {
+        when(service.cancel(7)).thenThrow(new TransferNotCancellableException(7, "PAID"));
+
+        mvc.perform(patch("/transfers/7/cancel"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Transfer 7 is PAID and cannot be cancelled"));
+    }
+
+    @Test
+    void cancelUnknownIdReturns404() throws Exception {
+        when(service.cancel(99)).thenThrow(new NotFoundException("Transfer 99 not found"));
+
+        mvc.perform(patch("/transfers/99/cancel"))
+                .andExpect(status().isNotFound());
     }
 
     // ---------- helpers ----------

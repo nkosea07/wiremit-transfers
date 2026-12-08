@@ -62,6 +62,11 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.NOT_FOUND, ex.getMessage(), request);
     }
 
+    @ExceptionHandler(TransferNotCancellableException.class)
+    ProblemDetail handleNotCancellable(TransferNotCancellableException ex, HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
     @ExceptionHandler(Exception.class)
     ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request) {
         // Spring's own web errors (unknown path 404, wrong method 405, ...) already carry the right status.

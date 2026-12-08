@@ -50,4 +50,20 @@ public class TransferRepository {
                 .query(TRANSFER)
                 .optional();
     }
+
+    /**
+     * Cancels in one statement: the status check and the update cannot be separated, so two
+     * concurrent cancels can never both succeed. Empty if the transfer is missing or not PENDING.
+     */
+    public Optional<Transfer> cancelIfPending(long id) {
+        return jdbc.sql("""
+                        UPDATE transfers
+                        SET status = 'CANCELLED', updated_at = now()
+                        WHERE id = :id AND status = 'PENDING'
+                        RETURNING *
+                        """)
+                .param("id", id)
+                .query(TRANSFER)
+                .optional();
+    }
 }

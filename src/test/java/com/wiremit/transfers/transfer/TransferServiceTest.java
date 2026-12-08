@@ -2,6 +2,7 @@ package com.wiremit.transfers.transfer;
 
 import com.wiremit.transfers.common.InvalidTransferException;
 import com.wiremit.transfers.common.NotFoundException;
+import com.wiremit.transfers.common.TransferNotCancellableException;
 import com.wiremit.transfers.customer.CustomerRepository;
 import com.wiremit.transfers.customer.RecipientRepository;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,37 @@ class TransferServiceTest {
         assertThatThrownBy(() -> service.get(99))
                 .isInstanceOf(NotFoundException.class)
                 .hasMessage("Transfer 99 not found");
+    }
+
+    // ---------- cancel ----------
+
+    @Test
+    void cancelReturnsTheRowTheAtomicUpdateChanged() {
+        Transfer cancelled = transfer(1, 2, "100.00", "3.00", "103.00");
+        when(transfers.cancelIfPending(13)).thenReturn(Optional.of(cancelled));
+
+        assertThat(service.cancel(13)).isSameAs(cancelled);
+        verify(transfers, never()).findById(anyLong());
+    }
+
+    @Test
+    void cancelOfNonPendingTransferThrowsConflictWithItsStatus() {
+        Transfer paid = new Transfer(7, 1, 2, new BigDecimal("100.00"), new BigDecimal("3.00"),
+                new BigDecimal("103.00"), TransferStatus.PAID, Instant.now(), Instant.now());
+        when(transfers.cancelIfPending(7)).thenReturn(Optional.empty());
+        when(transfers.findById(7)).thenReturn(Optional.of(paid));
+
+        assertThatThrownBy(() -> service.cancel(7))
+                .isInstanceOf(TransferNotCancellableException.class)
+                .hasMessage("Transfer 7 is PAID and cannot be cancelled");
+    }
+
+    @Test
+    void cancelOfUnknownTransferThrowsNotFound() {
+        when(transfers.cancelIfPending(99)).thenReturn(Optional.empty());
+        when(transfers.findById(99)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.cancel(99)).isInstanceOf(NotFoundException.class);
     }
 
     // ---------- helpers ----------
