@@ -1,7 +1,8 @@
 # Wiremit Transfers Service
 
 The first version of a money transfers service: customers send USD to their saved recipients, paying a 3% fee
-(minimum USD 2.00). Java 21, Spring Boot 3.3 and PostgreSQL 16, with Docker Compose, GitHub Actions and a small React UI.
+(minimum USD 2.00). Java 21, Spring Boot 3.3 and PostgreSQL 16, with Docker Compose, GitHub Actions and a React UI
+where customers register, sign in, manage their account and recipients, and record transfers.
 
 ## Where I chose to focus and why
 
@@ -24,8 +25,13 @@ docker compose up --build         # db, then api once db is healthy, then web on
 curl localhost:8080/health        # {"status":"ok"}
 ```
 
-Then open **http://localhost:3000** for the web UI, or **http://localhost:8080/swagger-ui.html** for interactive
-API docs (OpenAPI spec at `/v3/api-docs`).
+Then open **http://localhost:3000** and **create an account** (the seeded demo customers have no passwords,
+so they can't sign in), or open **http://localhost:8080/swagger-ui.html** for interactive API docs
+(OpenAPI spec at `/v3/api-docs`).
+
+> The session cookie is `Secure` (sent over HTTPS only). Chrome, Edge and Firefox accept it on
+> `http://localhost`; to try the UI over plain HTTP on another host name, or in Safari, set
+> `SESSION_COOKIE_SECURE=false` in `.env`. Never do that in production.
 
 Schema and seed data load automatically the first time the database volume is created.
 **To reset the data, run `docker compose down -v`**: Postgres only runs its init scripts on an empty volume.
@@ -39,10 +45,31 @@ Schema and seed data load automatically the first time the database volume is cr
 | `GET /transfers/{id}` | 200 | 404 not found; 400 non-numeric id |
 | `PATCH /transfers/{id}/cancel` | 200, status `CANCELLED` | 404 not found; 409 not `PENDING` |
 | `GET /customers/{id}/transfers?status=` | 200 list, newest first (`created_at DESC, id DESC`) | 404 unknown customer; 400 invalid status |
-| `GET /customers` *(supporting, beyond the brief)* | 200 `[{id, fullName}]` ordered by name | — |
-| `GET /customers/{id}/recipients` *(supporting, beyond the brief)* | 200 `[{id, fullName, countryCode}]` | 404 unknown customer |
 
-The two supporting endpoints exist only so the web UI can fill its dropdowns.
+These are the brief's endpoints, unchanged. As the brief's v1 asks, they have no authentication
+(assumption 6). Everything a signed-in customer does goes through the account API below instead.
+
+### Customer account API (beyond the brief)
+
+Server-side sessions: the browser holds only an opaque, `HttpOnly` session cookie. Every `POST`, `PUT`, `PATCH` and
+`DELETE` needs the CSRF token from `GET /auth/csrf`, sent back in the `X-CSRF-TOKEN` header. The customer always comes
+from the session, never from the request.
+
+| Endpoint | Success | Errors |
+|---|---|---|
+| `GET /auth/csrf` | 200 `{headerName, token}` | — |
+| `POST /auth/register` | 201, account; signed in | 400 fields; 409 email taken; 429 too many sign-ups |
+| `POST /auth/login` | 200, account; new session id | 401 "Email or password is incorrect"; 429 too many attempts |
+| `POST /auth/logout` | 204; session ended on the server | — |
+| `GET` / `PUT /account` | 200, your details (name, phone) | 400 fields; 401 not signed in |
+| `PUT /account/email` | 200; needs current password | 400 wrong password; 409 email taken |
+| `PUT /account/password` | 204; your other sessions end | 400 wrong current password or too short |
+| `GET` / `POST /account/recipients` | 200 list / 201 created | 400 fields |
+| `GET` / `PUT` / `DELETE /account/recipients/{id}` | 200 / 200 / 204 | 404 if missing **or someone else's** |
+| `GET` / `POST /account/transfers`, `GET /account/transfers/{id}`, `PATCH /account/transfers/{id}/cancel` | as the brief's endpoints | 404 for another customer's transfer |
+
+A recipient comes back with its payout number masked (`"maskedPhone": "•••• 0011"`). The full number is never
+returned after it is saved. On edit, leave `phone` out to keep the saved number.
 
 A transfer looks like this. Money is a JSON number that always has two decimals, and timestamps are ISO-8601 UTC:
 
@@ -79,22 +106,41 @@ curl -X PATCH localhost:8080/transfers/5/cancel                    # 409: seeded
 curl 'localhost:8080/customers/1/transfers?status=pending'         # filter, newest first
 ```
 
+The account API needs a session and a CSRF token, so it's easiest to try in the web UI, in Swagger UI, or with
+the signed-in section of `demo.http`.
+
 Seed data at a glance: customers 1–3 have transfers and customer 4 (Chipo Mutasa) has none. Customer 1 owns
 recipients 1 and 2, customer 2 owns recipient 3 and customer 3 owns recipient 4. Transfers 1–4 are PENDING,
 and transfer 5 is PAID.
 
-## Web UI (bonus)
+## Web UI
 
-One page at http://localhost:3000. Pick a customer, send a transfer to one of their recipients, and see or cancel
-their transfers.
+At http://localhost:3000:
 
-- **New transfer:** shows a live *estimated* fee and total (the server's response is the source of truth).
-  Each 400 message from the server appears under its field.
-- **Transfers table:** newest first, with a status filter, money in USD format and times in local time.
-  A Cancel button appears on PENDING rows only, and a 409 shows the server's explanation.
+- **Sign in / Create account.** Errors appear under their fields, there's a Show button on password fields, and the
+  autocomplete hints let password managers work.
+- **Recipients.** Add, edit and remove the people you send to: name, country and mobile number, nothing more.
+  - Numbers are only ever shown masked.
+  - On edit, the number can be replaced but is never displayed.
+  - Removing a recipient asks for confirmation, and past transfers to them stay in your history.
+- **Send money.**
+  - A transfer to one of your recipients, with a live *estimated* fee and total; the server's figures are the source
+    of truth.
+  - Below it, your transfers with a status filter and Cancel on PENDING rows.
+  - It says plainly that transfers are only recorded: **no payment provider is connected**.
+- **Account.** Update your name and phone; change your sign-in email or password (both need the current password).
 
-The UI is deliberately small: Vite, React 18 and TypeScript, plain CSS and a typed `fetch` wrapper,
-with no router, state library or component kit.
+Every screen has loading, empty, success and error states. It works by keyboard, labels and errors are announced to
+screen readers, the page heading receives focus after navigation, and the layout works down to phone width.
+
+**Look and feel.** Colours come from wiremit.com's own CSS: `#022731` primary, `#17cf17` green, `#f5f5f5`
+background, `#e02020` error. They are checked for contrast; the bright green fails as text on white, so it is used as
+a button background with dark text instead. The logo is Wiremit's own asset (`/Icons/Logo/Light.png` on
+wiremit.com), used unmodified. The site's typeface is commercial, so the UI uses the system font. Wiremit's name
+and logo belong to Wiremit; they are used here only because this is a practical for Wiremit.
+
+The stack is still deliberately plain: Vite, React 18 and TypeScript, plain CSS and a typed `fetch` wrapper,
+with no router (the view lives in the URL hash), state library or component kit.
 
 **How it reaches the API:** the browser only ever talks to one origin, so the API needs no CORS
 configuration. In Compose, nginx serves the built files and forwards `/api/*` to the `api` service with the
@@ -129,9 +175,11 @@ cd web && npm run dev                  # UI dev mode on http://localhost:5173, n
 |---|---|
 | `FeeCalculatorTest` | The brief's five amounts, plus 66.84, 500.50 and 333.33 (rounding edges), null and non-positive |
 | `TransferServiceTest` (Mockito) | Unknown customer, recipient owned by someone else, fee/total wiring, cancel 404 vs 409 |
-| `TransferControllerTest`, `CustomerControllerTest`, `HealthControllerTest` (`@WebMvcTest`) | Missing fields, 9.99, 1000.01, 10.005, string amount, malformed JSON, bad status filter, 404s, 409, 503 |
-| `TransfersIntegrationTest` (Testcontainers, PostgreSQL 16) | The whole API against the real `db/schema.sql`, the composite FK rejecting raw SQL, and two concurrent cancels where exactly one succeeds |
-| Web (Vitest + React Testing Library) | A 400 shows its message under the amount field; Cancel appears only on PENDING rows |
+| `TransferControllerTest`, `HealthControllerTest` (`@WebMvcTest`) | Missing fields, 9.99, 1000.01, 10.005, string amount, malformed JSON, bad status filter, 404s, 409, 503 |
+| `TransfersIntegrationTest` (Testcontainers, PostgreSQL 16) | The brief's API against the real `db/schema.sql`, the composite FK rejecting raw SQL, and two concurrent cancels where exactly one succeeds |
+| `AccountIntegrationTest` (Testcontainers, through the real session and CSRF setup) | Register (Argon2id hash stored), sign-in errors that reveal nothing, a new session id on sign-in, cookie flags, CSRF refusal, sign-out ending the session, a password change ending other sessions, recipient CRUD with masking, customers never seeing each other's recipients or transfers, rate limits |
+| `RateLimiterTest`, `AbsoluteSessionTimeoutFilterTest`, `PhoneNumbersTest` | Limit windows, the 8-hour session cap, number normalising and masking |
+| Web (Vitest + React Testing Library) | Field errors under fields, masked numbers, add and confirm-before-remove flows, the CSRF header and retry, sign-in and sign-out, returning to sign-in when the session ends, Cancel only on PENDING rows |
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every push and pull request.
 
@@ -208,7 +256,7 @@ fields are unchanged.
   status and duration, and never the request or response bodies, which contain personal data.
 - **OpenAPI spec and Swagger UI.** The docs are generated from the code, so they can't drift from it: a summary, the
   real status codes (with the problem-details body for errors) and example values on every endpoint. A reviewer can
-  try the API from the browser. The two supporting endpoints are labelled as beyond the brief.
+  try the API from the browser. The customer account endpoints are labelled as beyond the brief.
 - **Idempotency keys on `POST /transfers`.** A retried request (network blip, double click) never creates a second
   transfer. Send an optional `Idempotency-Key` header (1–64 chars: letters, digits, `-`, `_`).
   - Same key and same body → `201` with the *original* transfer and `Idempotent-Replayed: true`.
@@ -230,14 +278,45 @@ fields are unchanged.
   (`exit-code: 0`), so a CVE published upstream tomorrow can't block the build. **In production it would fail the
   build** (`exit-code: 1`) until the base image or dependency is updated. The Trivy action is pinned to a commit SHA,
   because a tag can be moved to point at different code.
+- **Customer accounts with secure sessions** (Spring Security + Spring Session JDBC).
+  - **Server-side sessions.** The browser holds only an opaque, random session id in a `WIREMIT_SESSION` cookie that is
+    `HttpOnly`, `Secure` and `SameSite=Strict`. Who is signed in, and since when, live in Postgres.
+  - **Rotation.** The id changes at sign-in (so an id planted earlier is useless) and again after an email or password
+    change.
+  - **Expiry.** Sessions end after 30 minutes idle, and always 8 hours after sign-in.
+  - **Sign-out and password changes end sessions on the server.** A password change also ends the customer's other
+    sessions, because sessions are indexed by customer.
+  - **CSRF.** A session-bound token is required on every state-changing request, sign-in and sign-up included, so
+    another site can't sign a victim in to an attacker's account.
+  - **Passwords.** Stored only as Argon2id hashes, 12–128 characters. Sign-in failures get one message ("Email or
+    password is incorrect") and take the same time whether or not the email exists.
+  - **Rate limits.** 5 sign-in attempts per email and address per 15 minutes, 5 sign-ups per address per hour, and
+    5 current-password checks per customer per 15 minutes. Answered with `429` and `Retry-After`. nginx passes the
+    real client address, overwriting any client-supplied one, so a client can't dodge the limits. The limits are
+    counted in memory, which is fine for one API instance; more instances would need a shared store.
+- **Recipients that only their owner can reach.**
+  - Every recipient query is scoped to the signed-in customer (`WHERE customer_id = :customerId`), so another
+    customer's recipient answers `404`, exactly like one that doesn't exist.
+  - Only what a payout needs is collected (name, country, mobile number in international format).
+  - The number is masked on the server (`•••• 0011`) and never sent back in full.
+  - Deleting is a soft delete: past transfers keep their history, and a deleted recipient can't receive new transfers.
+  - The two earlier public lookups (`GET /customers`, `GET /customers/{id}/recipients`), which let anyone list every
+    customer and their recipients, are removed.
+- **Security headers on the web UI.** A strict Content-Security-Policy (only this origin's scripts, styles and API),
+  no framing, no MIME sniffing, and a limited referrer.
 
 ### Next steps
 
 Production upgrades not done yet, roughly in priority order:
 
-- **Authentication and authorisation:** the customer must come from a verified token, not the request body.
-  Today any caller can act as any customer.
-- **Rate limiting:** per customer and per IP, so a script or a stolen token can't hammer transfer creation.
+- **Close the brief's open API:** put `/transfers` and `/customers/{id}/transfers` behind the same sign-in, or
+  retire them in favour of `/account/transfers`. They stay open now only because the brief's v1 says "no auth".
+- **Account recovery and stronger sign-in:**
+  - Email verification and a password-reset flow (there is none yet).
+  - Optional two-factor authentication.
+  - Checking new passwords against known breached passwords.
+- **Shared rate limits:** move the in-memory counters to Redis or the database once there is more than one API
+  instance, and limit transfer creation per customer too.
 - **Ledger and audit trail:** an append-only record of every money movement and status change (who, when, why),
   which regulators and dispute handling require.
 - **Outbox + payment provider integration:** write a PENDING transfer and an outbox event in one transaction, so a
@@ -260,11 +339,14 @@ Production upgrades not done yet, roughly in priority order:
 3. Limits are inclusive and apply to the amount, not the total.
 4. Unknown customer or recipient **in the POST body** → 400 (invalid input). Unknown id **in the URL path** → 404.
 5. Recipient belonging to a different customer → 400; the message does not reveal the real owner.
-6. No auth in v1; `customerId` comes from the body.
+6. No auth in v1 **for the brief's endpoints**; `customerId` comes from the body. The customer UI uses the signed-in
+   account API, where the customer always comes from the session.
 7. No payment processing; only `PENDING → CANCELLED` is exposed. `PAID` / `FAILED` exist in seed data.
 8. "This month" = calendar month in UTC. Timestamps are `TIMESTAMPTZ`; Postgres runs with `timezone=UTC`.
 9. Monthly totals (query b) exclude `CANCELLED` and `FAILED`. They include `PENDING` and `PAID`; the query's comment shows the one-line change for PAID only.
 10. Invalid `?status=` value → 400; the status filter is case-insensitive.
+11. The seeded demo customers have no password, so they can't sign in. To use the web UI, create an account.
+12. A recipient's payout is a mobile-wallet number. Bank-account payouts would need extra fields.
 
 ## Note: re-running the seed
 
@@ -277,5 +359,5 @@ docker compose down -v && docker compose up --build
 ## Not finished / what I'd do next
 
 Every task in the brief is finished. What I'd do next for production is listed, with reasons, under
-[Next steps](#next-steps) in Production practices; the top three are authentication, rate limiting and a ledger
-with an audit trail.
+[Next steps](#next-steps) in Production practices. The top three are closing the brief's open API, account recovery,
+and a ledger with an audit trail.
