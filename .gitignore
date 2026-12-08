@@ -1,0 +1,50 @@
+# --- Secrets: only .env.example is tracked ---
+.env
+.env.*
+!.env.example
+
+# --- Never commit the brief, prompts or any PDF ---
+*.pdf
+notes/
+
+# --- Maven ---
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# --- Web UI ---
+node_modules/
+web/dist/
+
+# --- IntelliJ IDEA ---
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+
+# --- Eclipse / STS ---
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+# --- NetBeans ---
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+# --- VS Code ---
+.vscode/
+
+# --- OS / logs ---
+.DS_Store
+Thumbs.db
+*.log
+HELP.md
