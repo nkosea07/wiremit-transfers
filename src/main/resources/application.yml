@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: transfers
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:wiremit}
+    username: ${DB_USER:wiremit}
+    password: ${DB_PASSWORD}   # no default: must come from the environment
+    hikari:
+      # Fail fast (default is 30s) so /health answers 503 quickly when the DB is down.
+      connection-timeout: 2000
