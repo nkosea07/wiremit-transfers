@@ -122,6 +122,18 @@ class TransferServiceTest {
         assertThatThrownBy(() -> service.cancel(99)).isInstanceOf(NotFoundException.class);
     }
 
+    // ---------- listForCustomer ----------
+
+    @Test
+    void listForUnknownCustomerThrowsNotFound() {
+        when(customers.exists(99)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.listForCustomer(99, null))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Customer 99 not found");
+        verify(transfers, never()).findByCustomer(anyLong(), any());
+    }
+
     // ---------- helpers ----------
 
     static CreateTransferRequest request(long customerId, long recipientId, String amount) {

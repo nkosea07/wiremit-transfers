@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Service
 public class TransferService {
@@ -56,5 +57,14 @@ public class TransferService {
             Transfer existing = get(id); // throws NotFoundException -> 404
             return new TransferNotCancellableException(id, existing.status().name());
         });
+    }
+
+    /** status may be null, meaning all statuses. */
+    public List<Transfer> listForCustomer(long customerId, TransferStatus status) {
+        // Here the customer id is in the URL path, so unknown means 404.
+        if (!customers.exists(customerId)) {
+            throw new NotFoundException("Customer " + customerId + " not found");
+        }
+        return transfers.findByCustomer(customerId, status);
     }
 }

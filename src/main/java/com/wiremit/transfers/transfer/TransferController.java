@@ -7,9 +7,11 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import java.util.List;
 
 @RestController
 public class TransferController {
@@ -36,5 +38,14 @@ public class TransferController {
     @PatchMapping("/transfers/{id}/cancel")
     public TransferResponse cancel(@PathVariable long id) {
         return TransferResponse.from(service.cancel(id));
+    }
+
+    @GetMapping("/customers/{customerId}/transfers")
+    public List<TransferResponse> listForCustomer(@PathVariable long customerId,
+                                                  @RequestParam(required = false) String status) {
+        TransferStatus filter = TransferStatus.fromFilter(status); // invalid value -> 400
+        return service.listForCustomer(customerId, filter).stream()
+                .map(TransferResponse::from)
+                .toList();
     }
 }

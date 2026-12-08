@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
@@ -174,6 +175,46 @@ class TransferControllerTest {
 
         mvc.perform(patch("/transfers/99/cancel"))
                 .andExpect(status().isNotFound());
+    }
+
+    // ---------- GET /customers/{id}/transfers ----------
+
+    @Test
+    void listWithoutFilterAsksForAllStatuses() throws Exception {
+        when(service.listForCustomer(1, null)).thenReturn(List.of(pendingTransfer(14), pendingTransfer(13)));
+
+        mvc.perform(get("/customers/1/transfers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(14))
+                .andExpect(jsonPath("$[1].id").value(13));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PENDING", "pending", "Pending"})
+    void statusFilterIsCaseInsensitive(String status) throws Exception {
+        when(service.listForCustomer(1, TransferStatus.PENDING)).thenReturn(List.of(pendingTransfer(13)));
+
+        mvc.perform(get("/customers/1/transfers").param("status", status))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("PENDING"));
+    }
+
+    @Test
+    void invalidStatusFilterReturns400() throws Exception {
+        mvc.perform(get("/customers/1/transfers").param("status", "SENT"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid request"))
+                .andExpect(jsonPath("$.errors.status").value("status must be one of PENDING, PAID, FAILED, CANCELLED"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void listForUnknownCustomerReturns404() throws Exception {
+        when(service.listForCustomer(99, null)).thenThrow(new NotFoundException("Customer 99 not found"));
+
+        mvc.perform(get("/customers/99/transfers"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Customer 99 not found"));
     }
 
     // ---------- helpers ----------

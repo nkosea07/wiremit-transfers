@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -49,6 +50,18 @@ public class TransferRepository {
                 .param("id", id)
                 .query(TRANSFER)
                 .optional();
+    }
+
+    /** Newest first; id breaks ties between rows created in the same instant. */
+    public List<Transfer> findByCustomer(long customerId, TransferStatus status) {
+        String sql = "SELECT * FROM transfers WHERE customer_id = :customerId"
+                + (status != null ? " AND status = :status" : "")
+                + " ORDER BY created_at DESC, id DESC";
+        JdbcClient.StatementSpec statement = jdbc.sql(sql).param("customerId", customerId);
+        if (status != null) {
+            statement = statement.param("status", status.name());
+        }
+        return statement.query(TRANSFER).list();
     }
 
     /**
