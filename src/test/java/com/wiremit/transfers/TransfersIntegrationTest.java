@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -236,6 +238,31 @@ class TransfersIntegrationTest {
                 .andExpect(jsonPath("$[1].countryCode").value("ZA"));
 
         mvc.perform(get("/customers/99/recipients")).andExpect(status().isNotFound());
+    }
+
+    // ---------- request id ----------
+
+    @Test
+    void everyResponseCarriesARequestId() throws Exception {
+        mvc.perform(get("/health"))
+                .andExpect(header().string("X-Request-Id", matchesPattern("[0-9a-f-]{36}")));
+    }
+
+    @Test
+    void anIncomingRequestIdIsEchoedBackAndIncludedInErrors() throws Exception {
+        mvc.perform(get("/transfers/99").header("X-Request-Id", "demo-req-42"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-Request-Id", "demo-req-42"))
+                .andExpect(jsonPath("$.requestId").value("demo-req-42"));
+    }
+
+    @Test
+    void validationErrorsIncludeTheGeneratedRequestId() throws Exception {
+        MvcResult result = postTransfer(1, 1, "5").andExpect(status().isBadRequest()).andReturn();
+
+        String headerId = result.getResponse().getHeader("X-Request-Id");
+        assertThat(headerId).isNotBlank();
+        assertThat(result.getResponse().getContentAsString()).contains("\"requestId\":\"" + headerId + "\"");
     }
 
     // ---------- the database's own guarantees ----------

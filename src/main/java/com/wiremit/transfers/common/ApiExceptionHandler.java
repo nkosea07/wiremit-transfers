@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -92,6 +93,8 @@ public class ApiExceptionHandler {
 
     private ProblemDetail withInstance(ProblemDetail problem, HttpServletRequest request) {
         problem.setInstance(URI.create(request.getRequestURI()));
+        // Lets a client quote the id from an error, and lets us find the matching log lines.
+        problem.setProperty("requestId", MDC.get(RequestIdFilter.MDC_KEY));
         return problem;
     }
 }

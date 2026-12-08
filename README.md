@@ -196,6 +196,16 @@ validation and by the database.
   health check. Compose starts services in order using health checks, and `.env` (git-ignored) holds the only
   password; there is no default.
 
+## Production practices
+
+Additions beyond the brief. Each is optional for callers, so the brief's paths, status codes and response
+fields are unchanged.
+
+- **Request id on every request.** Every response carries an `X-Request-Id` header. The caller's own id is reused if
+  it is short and plain; otherwise a UUID is generated. The id appears on every log line and in every error body as
+  `requestId`, so a support ticket can be matched to its logs. One access-log line per request records the method, path,
+  status and duration, and never the request or response bodies, which contain personal data.
+
 ## Assumptions
 
 1. Single currency (USD); no currency column. Responses include `"currency": "USD"` as a constant.
