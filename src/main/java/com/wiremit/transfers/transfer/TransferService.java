@@ -1,0 +1,45 @@
+package com.wiremit.transfers.transfer;
+
+import com.wiremit.transfers.common.InvalidTransferException;
+import com.wiremit.transfers.customer.CustomerRepository;
+import com.wiremit.transfers.customer.RecipientRepository;
+import com.wiremit.transfers.fee.FeeCalculator;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+
+@Service
+public class TransferService {
+
+    private final TransferRepository transfers;
+    private final CustomerRepository customers;
+    private final RecipientRepository recipients;
+
+    public TransferService(TransferRepository transfers, CustomerRepository customers,
+                           RecipientRepository recipients) {
+        this.transfers = transfers;
+        this.customers = customers;
+        this.recipients = recipients;
+    }
+
+    @Transactional
+    public Transfer create(CreateTransferRequest request) {
+        long customerId = request.customerId();
+        long recipientId = request.recipientId();
+
+        // An unknown id in the body is invalid input (400), not a missing resource (404).
+        if (!customers.exists(customerId)) {
+            throw new InvalidTransferException("customerId", "customer " + customerId + " does not exist");
+        }
+        // Same message whether the recipient is missing or someone else's: never reveal the owner.
+        if (!recipients.belongsToCustomer(recipientId, customerId)) {
+            throw new InvalidTransferException("recipientId",
+                    "recipient " + recipientId + " is not a saved recipient of customer " + customerId);
+        }
+
+        BigDecimal fee = FeeCalculator.calculateFee(request.amount());
+        BigDecimal total = request.amount().add(fee);
+        return transfers.insert(customerId, recipientId, request.amount(), fee, total);
+    }
+}

@@ -8,3 +8,11 @@ spring:
     hikari:
       # Fail fast (default is 30s) so /health answers 503 quickly when the DB is down.
       connection-timeout: 2000
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true   # 1000.00, never 1E+3
+    deserialization:
+      use-big-decimal-for-floats: true  # JSON numbers go straight to BigDecimal, never via double
+      accept-float-as-int: false        # "customerId": 1.5 is an error, not silently 1
+    mapper:
+      allow-coercion-of-scalars: false  # "amount": "100" (a string) is rejected
