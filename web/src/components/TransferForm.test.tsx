@@ -1,28 +1,27 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mockFetch } from '../test-utils'
+import { resetCsrfToken } from '../api'
+import { apiCalls, header, jsonResponse, mockApi, recipient, TEST_CSRF, transfer } from '../test-utils'
 import { TransferForm } from './TransferForm'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  resetCsrfToken()
 })
 
+function renderForm() {
+  render(<TransferForm recipients={[recipient(1, 'Nyasha Moyo')]} onCreated={vi.fn()} onAddRecipient={vi.fn()} />)
+}
+
 it('shows the amount error from a 400 response under the amount field', async () => {
-  const fetchMock = mockFetch(400, {
+  const fetchMock = mockApi(() => jsonResponse(400, {
     title: 'Invalid request',
     status: 400,
     detail: 'One or more fields are invalid',
     errors: { amount: 'amount must be between 10.00 and 1000.00 USD' },
-  })
-  const onCreated = vi.fn()
-  render(
-    <TransferForm
-      customerId={1}
-      recipients={[{ id: 1, fullName: 'Nyasha Moyo', countryCode: 'ZW' }]}
-      onCreated={onCreated}
-    />,
-  )
+  }))
+  renderForm()
 
   fireEvent.change(screen.getByLabelText('Amount (USD)'), { target: { value: '5' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send transfer' }))
@@ -32,54 +31,44 @@ it('shows the amount error from a 400 response under the amount field', async ()
   const amountInput = screen.getByLabelText('Amount (USD)')
   expect(amountInput.getAttribute('aria-describedby')).toBe(message.id)
   expect(amountInput.getAttribute('aria-invalid')).toBe('true')
+  expect(screen.queryByRole('alert')).toBeNull() // a field error, not a banner
 
-  // It was a field error, so there is no banner, and nothing was created.
-  expect(screen.queryByRole('alert')).toBeNull()
-  expect(onCreated).not.toHaveBeenCalled()
-
-  // The form sent what the user chose.
-  const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-  expect(url).toBe('/api/transfers')
+  // The form sent what the user chose, with the CSRF token and an idempotency key.
+  const [[url, init]] = apiCalls(fetchMock)
+  expect(url).toBe('/api/account/transfers')
   expect(init.method).toBe('POST')
-  expect(JSON.parse(init.body as string)).toEqual({ customerId: 1, recipientId: 1, amount: 5 })
-  expect(idempotencyKeyOf(init)).toMatch(/^[0-9a-f-]{36}$/)
+  expect(JSON.parse(init.body as string)).toEqual({ recipientId: 1, amount: 5 })
+  expect(header(init, TEST_CSRF.headerName)).toBe(TEST_CSRF.token)
+  expect(header(init, 'Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
 })
 
 it('reuses the same Idempotency-Key when the user retries after a network failure', async () => {
-  const fetchMock = vi
-    .fn()
-    .mockRejectedValueOnce(new TypeError('Failed to fetch')) // the request never got an answer
-    .mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: 13, customerId: 1, recipientId: 1, amount: 100, fee: 3, total: 103,
-          currency: 'USD', status: 'PENDING', createdAt: '2026-12-08T09:15:02Z',
-        }),
-        { status: 201, headers: { 'Content-Type': 'application/json' } },
-      ),
-    )
-  vi.stubGlobal('fetch', fetchMock)
-  render(
-    <TransferForm
-      customerId={1}
-      recipients={[{ id: 1, fullName: 'Nyasha Moyo', countryCode: 'ZW' }]}
-      onCreated={vi.fn()}
-    />,
-  )
+  let attempt = 0
+  const fetchMock = mockApi(() => {
+    attempt += 1
+    if (attempt === 1) throw new TypeError('Failed to fetch') // the request never got an answer
+    return jsonResponse(201, transfer(13, 'PENDING'))
+  })
+  renderForm()
 
   fireEvent.change(screen.getByLabelText('Amount (USD)'), { target: { value: '100' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send transfer' }))
-  await screen.findByRole('alert') // "Failed to fetch" banner
+  await screen.findByRole('alert')
 
   fireEvent.click(screen.getByRole('button', { name: 'Send transfer' }))
-  await screen.findByRole('status') // success message
+  expect(await screen.findByRole('status')).toHaveProperty('textContent',
+    expect.stringContaining('Transfer #13 recorded as pending'))
 
-  const [, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit]
-  const [, retryInit] = fetchMock.mock.calls[1] as [string, RequestInit]
-  expect(idempotencyKeyOf(firstInit)).toBeDefined()
-  expect(idempotencyKeyOf(retryInit)).toBe(idempotencyKeyOf(firstInit))
+  const [[, first], [, retry]] = apiCalls(fetchMock)
+  expect(header(first, 'Idempotency-Key')).toBeDefined()
+  expect(header(retry, 'Idempotency-Key')).toBe(header(first, 'Idempotency-Key'))
 })
 
-function idempotencyKeyOf(init: RequestInit): string | undefined {
-  return (init.headers as Record<string, string>)['Idempotency-Key']
-}
+it('asks for a recipient first when there are none', () => {
+  const onAddRecipient = vi.fn()
+  render(<TransferForm recipients={[]} onCreated={vi.fn()} onAddRecipient={onAddRecipient} />)
+
+  expect(screen.queryByRole('button', { name: 'Send transfer' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Go to recipients' }))
+  expect(onAddRecipient).toHaveBeenCalled()
+})

@@ -9,18 +9,21 @@ import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 
-/** Body of POST /account/transfers. Like CreateTransferRequest, but the customer comes from the session. */
+/**
+ * Body of POST /account/transfers. The same limits as CreateTransferRequest, but the customer comes from the
+ * session, and the messages are written for customers (they are shown in the web UI).
+ */
 public record AccountTransferRequest(
 
         @Schema(description = "One of your saved recipients", example = "1")
-        @NotNull(message = "recipientId is required")
-        @Positive(message = "recipientId must be a positive number")
+        @NotNull(message = "Choose a recipient")
+        @Positive(message = "Choose a recipient")
         Long recipientId,
 
         @Schema(description = "USD, 10.00 to 1000.00 inclusive, at most 2 decimals", example = "100.00")
-        @NotNull(message = "amount is required")
-        @DecimalMin(value = "10.00", message = "amount must be between 10.00 and 1000.00 USD")
-        @DecimalMax(value = "1000.00", message = "amount must be between 10.00 and 1000.00 USD")
-        @Digits(integer = 4, fraction = 2, message = "amount must have at most 2 decimal places")
+        @NotNull(message = "Enter an amount")
+        @DecimalMin(value = "10.00", message = "Enter an amount from 10.00 to 1,000.00 USD")
+        @DecimalMax(value = "1000.00", message = "Enter an amount from 10.00 to 1,000.00 USD")
+        @Digits(integer = 4, fraction = 2, message = "Use at most 2 decimal places")
         BigDecimal amount) {
 }
