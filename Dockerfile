@@ -1,5 +1,5 @@
 # ---- build stage: full JDK + Maven wrapper ----
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /app
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
@@ -9,7 +9,7 @@ COPY src src
 RUN ./mvnw -B -q package -DskipTests                        # tests run in CI, not in the image build
 
 # ---- runtime stage: small JRE, non-root ----
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
