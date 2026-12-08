@@ -1,6 +1,7 @@
 package com.wiremit.transfers;
 
 import com.wiremit.transfers.common.TransferNotCancellableException;
+import com.wiremit.transfers.transfer.CreateTransferRequest;
 import com.wiremit.transfers.transfer.TransferService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,13 +15,19 @@ import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -240,6 +247,87 @@ class TransfersIntegrationTest {
         mvc.perform(get("/customers/99/recipients")).andExpect(status().isNotFound());
     }
 
+    // ---------- Idempotency-Key ----------
+
+    @Test
+    void sameKeyTwiceCreatesOneTransferAndReturnsTheSameResponse() throws Exception {
+        MvcResult first = postTransfer(1, 1, "100.00", "retry-1")
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andReturn();
+        MvcResult second = postTransfer(1, 1, "100.00", "retry-1")
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", "/transfers/5"))
+                .andReturn();
+
+        assertThat(second.getResponse().getContentAsString()).isEqualTo(first.getResponse().getContentAsString());
+        assertThat(transferCount()).isEqualTo(5); // 4 seeded + 1
+    }
+
+    @Test
+    void sameKeyWithADifferentAmountReturns422AndCreatesNothing() throws Exception {
+        postTransfer(1, 1, "100.00", "retry-2").andExpect(status().isCreated());
+
+        postTransfer(1, 1, "200.00", "retry-2")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.detail").value("Idempotency-Key was already used with a different request"));
+        assertThat(transferCount()).isEqualTo(5);
+    }
+
+    @Test
+    void withoutTheHeaderEveryRequestCreatesATransferAsBefore() throws Exception {
+        postTransfer(1, 1, "100.00").andExpect(status().isCreated());
+        postTransfer(1, 1, "100.00").andExpect(status().isCreated());
+
+        assertThat(transferCount()).isEqualTo(6);
+    }
+
+    @Test
+    void keysAreScopedPerCustomer() throws Exception {
+        postTransfer(1, 1, "100.00", "shared-key").andExpect(status().isCreated());
+        postTransfer(2, 2, "100.00", "shared-key")
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+
+        assertThat(transferCount()).isEqualTo(6);
+    }
+
+    @Test
+    void malformedKeyReturns400() throws Exception {
+        postTransfer(1, 1, "100.00", "not a valid key!")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['Idempotency-Key']")
+                        .value("Idempotency-Key must be 1-64 characters: letters, digits, '-' or '_'"));
+    }
+
+    @Test
+    void concurrentRequestsWithTheSameKeyCreateExactlyOneTransfer() throws Exception {
+        CreateTransferRequest request = new CreateTransferRequest(1L, 1L, new BigDecimal("100.00"));
+        int threads = 8;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<Long>> results = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                results.add(pool.submit(() -> {
+                    start.await(); // release all threads at once
+                    return transferService.create(request, "race-1").transfer().id();
+                }));
+            }
+            start.countDown();
+
+            Set<Long> transferIds = new HashSet<>();
+            for (Future<Long> result : results) {
+                transferIds.add(result.get());
+            }
+            assertThat(transferIds).hasSize(1);   // every caller got the same transfer
+            assertThat(transferCount()).isEqualTo(5);
+        } finally {
+            pool.shutdown();
+        }
+    }
+
     // ---------- OpenAPI ----------
 
     @Test
@@ -303,9 +391,18 @@ class TransfersIntegrationTest {
     // ---------- helpers ----------
 
     private ResultActions postTransfer(long customerId, long recipientId, String amount) throws Exception {
+        return postTransfer(customerId, recipientId, amount, null);
+    }
+
+    private ResultActions postTransfer(long customerId, long recipientId, String amount, String idempotencyKey)
+            throws Exception {
         String json = "{\"customerId\": %d, \"recipientId\": %d, \"amount\": %s}"
                 .formatted(customerId, recipientId, amount);
-        return mvc.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content(json));
+        MockHttpServletRequestBuilder request = post("/transfers").contentType(MediaType.APPLICATION_JSON).content(json);
+        if (idempotencyKey != null) {
+            request.header("Idempotency-Key", idempotencyKey);
+        }
+        return mvc.perform(request);
     }
 
     private int transferCount() {

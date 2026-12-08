@@ -209,6 +209,17 @@ fields are unchanged.
 - **OpenAPI spec and Swagger UI.** The docs are generated from the code, so they can't drift from it: a summary, the
   real status codes (with the problem-details body for errors) and example values on every endpoint. A reviewer can
   try the API from the browser. The two supporting endpoints are labelled as beyond the brief.
+- **Idempotency keys on `POST /transfers`.** A retried request (network blip, double click) never creates a second
+  transfer. Send an optional `Idempotency-Key` header (1–64 chars: letters, digits, `-`, `_`).
+  - Same key and same body → `201` with the *original* transfer and `Idempotent-Replayed: true`.
+  - Same key, different body → `422`.
+  - No header → exactly the brief's behaviour.
+
+  Keys are **scoped per customer** (primary key `(customer_id, idempotency_key)`), so one customer can never collide
+  with, or probe, another customer's keys. If two identical requests race, the database's primary key lets only one
+  save its key. The loser's transaction, including its transfer, rolls back, and it then returns the winner's
+  transfer; a test fires 8 at once and gets exactly one transfer. The web UI sends one key per submission and
+  reuses it when you press Send again after a network failure.
 
 ## Assumptions
 
@@ -234,7 +245,6 @@ docker compose down -v && docker compose up --build
 ## Not finished / what I'd do next
 
 - **Authentication.** The customer would come from the token, not the request body.
-- **Idempotency keys** on `POST /transfers`, so a retried or double-clicked submit can't create two transfers.
 - **Flyway migrations** instead of a single `schema.sql`.
 - **UUID public ids** instead of guessable sequential ids.
 - **A payment worker with an outbox**, to move transfers to `PAID` / `FAILED` reliably.

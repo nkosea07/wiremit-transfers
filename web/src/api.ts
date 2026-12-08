@@ -50,8 +50,13 @@ export const api = {
   listTransfers: (customerId: number, status?: TransferStatus) =>
     request<Transfer[]>(`/customers/${customerId}/transfers${status ? `?status=${status}` : ''}`),
 
-  createTransfer: (body: CreateTransferRequest) =>
-    request<Transfer>('/transfers', { method: 'POST', body: JSON.stringify(body) }),
+  // With an idempotency key, sending the same request again returns the original transfer instead of a new one.
+  createTransfer: (body: CreateTransferRequest, idempotencyKey?: string) =>
+    request<Transfer>('/transfers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+    }),
 
   cancelTransfer: (id: number) => request<Transfer>(`/transfers/${id}/cancel`, { method: 'PATCH' }),
 }

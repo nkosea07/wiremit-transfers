@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -24,6 +25,9 @@ import java.util.List;
 @RestController
 @Tag(name = "Transfers")
 public class TransferController {
+
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+    static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
 
     private final TransferService service;
 
@@ -35,15 +39,28 @@ public class TransferController {
     @Operation(summary = "Create a transfer",
             description = "Checks the customer exists and owns the recipient, prices the transfer "
                     + "(3% fee, minimum USD 2.00) and saves it as PENDING.")
-    @ApiResponse(responseCode = "201", description = "Created; Location header points to the new transfer")
+    @ApiResponse(responseCode = "201", description = "Created (or replayed, with Idempotent-Replayed: true); "
+            + "Location header points to the transfer")
     @ApiResponse(responseCode = "400", description = "Invalid body, unknown customer, recipient not owned "
-            + "by the customer, or amount outside 10.00-1000.00 / more than 2 decimals", content = @Content(
+            + "by the customer, amount outside 10.00-1000.00 / more than 2 decimals, or a malformed "
+            + "Idempotency-Key", content = @Content(
             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
-    public ResponseEntity<TransferResponse> create(@Valid @RequestBody CreateTransferRequest request) {
-        Transfer transfer = service.create(request);
+    @ApiResponse(responseCode = "422", description = "Idempotency-Key was already used with a different request", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<TransferResponse> create(
+            @Valid @RequestBody CreateTransferRequest request,
+            @Parameter(description = "Optional. Repeat it on a retry and the original transfer is returned "
+                    + "instead of a second one being created. 1-64 chars: letters, digits, '-', '_'.",
+                    example = "3f2c9a1e-7b4d-4c2a-9e1f-0a5b6c7d8e9f")
+            @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey) {
+        CreatedTransfer created = service.create(request, idempotencyKey);
+        Transfer transfer = created.transfer();
         // Relative Location, so it stays correct behind the /api proxy.
-        return ResponseEntity.created(URI.create("/transfers/" + transfer.id()))
-                .body(TransferResponse.from(transfer));
+        ResponseEntity.BodyBuilder response = ResponseEntity.created(URI.create("/transfers/" + transfer.id()));
+        if (created.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED, "true");
+        }
+        return response.body(TransferResponse.from(transfer));
     }
 
     @GetMapping("/transfers/{id}")

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { estimateFee } from '../fee'
 import { formatUsd } from '../format'
@@ -21,6 +21,11 @@ function toAmountValue(text: string): number | string | null {
   return Number.isFinite(value) ? value : trimmed
 }
 
+/** crypto.randomUUID needs a secure context (https or localhost); without it, just send no key. */
+function newIdempotencyKey(): string | undefined {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : undefined
+}
+
 export function TransferForm({ customerId, recipients, onCreated }: Props) {
   const [recipientId, setRecipientId] = useState('')
   const [amount, setAmount] = useState('')
@@ -28,6 +33,13 @@ export function TransferForm({ customerId, recipients, onCreated }: Props) {
   const [banner, setBanner] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  // One key per submission. It survives a failed attempt that never reached the server, so pressing
+  // Send again is a retry of the same request: the server returns the original transfer, never a second one.
+  const idempotencyKey = useRef<string | undefined>(undefined)
+
+  function changeForm() {
+    idempotencyKey.current = undefined // a different request needs a new key
+  }
 
   // Default to the first recipient once the list arrives.
   useEffect(() => {
@@ -45,12 +57,14 @@ export function TransferForm({ customerId, recipients, onCreated }: Props) {
     setBanner(null)
     setSuccess(null)
 
+    idempotencyKey.current ??= newIdempotencyKey()
     try {
       const transfer = await api.createTransfer({
         customerId,
         recipientId: recipientId ? Number(recipientId) : null,
         amount: toAmountValue(amount),
-      })
+      }, idempotencyKey.current)
+      idempotencyKey.current = undefined
       setAmount('')
       setSuccess(`Transfer #${transfer.id} created: ${formatUsd(transfer.total)} charged, ` +
         `including a ${formatUsd(transfer.fee)} fee.`)
@@ -64,9 +78,11 @@ export function TransferForm({ customerId, recipients, onCreated }: Props) {
 
   function showError(error: unknown) {
     if (!(error instanceof ApiError)) {
+      // No answer from the server (e.g. network down): keep the key, so pressing Send again is a safe retry.
       setBanner(error instanceof Error ? error.message : 'Something went wrong')
       return
     }
+    idempotencyKey.current = undefined // the server answered: the next submit is a new request
     if (!error.errors) {
       setBanner(error.detail)
       return
@@ -90,7 +106,10 @@ export function TransferForm({ customerId, recipients, onCreated }: Props) {
           <select
             id="recipient"
             value={recipientId}
-            onChange={(e) => setRecipientId(e.target.value)}
+            onChange={(e) => {
+              setRecipientId(e.target.value)
+              changeForm()
+            }}
             disabled={noRecipients}
             aria-invalid={Boolean(fieldErrors.recipientId)}
             aria-describedby={fieldErrors.recipientId ? 'recipient-error' : undefined}
@@ -117,6 +136,7 @@ export function TransferForm({ customerId, recipients, onCreated }: Props) {
             value={amount}
             onChange={(e) => {
               setAmount(e.target.value)
+              changeForm()
               setFieldErrors((errors) => ({ ...errors, amount: undefined }))
             }}
             aria-invalid={Boolean(fieldErrors.amount)}
