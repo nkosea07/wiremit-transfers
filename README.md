@@ -224,6 +224,34 @@ fields are unchanged.
   `PENDING → PAID | FAILED | CANCELLED` and makes the other three statuses terminal. All 16 combinations are
   unit-tested. Every status change goes through one atomic `UPDATE … WHERE status IN (allowed sources)`, whose
   list comes from the state machine, so a future payment worker can't bypass the rules or race a cancel.
+- **Supply-chain hygiene in CI.** Dependabot opens weekly update PRs for Maven, npm, GitHub Actions and both Docker
+  base images (major versions are left for planned upgrades), and CI tests each one. A CI job scans the API image
+  with Trivy for CRITICAL/HIGH vulnerabilities that have a fix. For this submission it only *reports*
+  (`exit-code: 0`), so a CVE published upstream tomorrow can't block the build. **In production it would fail the
+  build** (`exit-code: 1`) until the base image or dependency is updated. The Trivy action is pinned to a commit SHA,
+  because a tag can be moved to point at different code.
+
+### Next steps
+
+Production upgrades not done yet, roughly in priority order:
+
+- **Authentication and authorisation:** the customer must come from a verified token, not the request body.
+  Today any caller can act as any customer.
+- **Rate limiting:** per customer and per IP, so a script or a stolen token can't hammer transfer creation.
+- **Ledger and audit trail:** an append-only record of every money movement and status change (who, when, why),
+  which regulators and dispute handling require.
+- **Outbox + payment provider integration:** write a PENDING transfer and an outbox event in one transaction, so a
+  worker can call the provider reliably and move transfers to PAID or FAILED through the state machine.
+- **KYC and fraud limits:** verified identity before sending, plus daily and monthly limits and velocity checks per
+  customer, which remittance rules require.
+- **Flyway migrations + UUID public ids:** versioned, repeatable schema changes instead of one `schema.sql`, and
+  non-guessable ids in URLs instead of sequential ones.
+- **Metrics and tracing:** Micrometer and OpenTelemetry (request rates, latencies, error rates, DB pool), building on
+  the request id, so problems are seen before customers report them.
+- **Pagination + reconciliation:** paged transfer lists, because a customer's history grows without bound, and a
+  daily job that matches our records with the provider's settlement reports.
+- **Deployment pipeline:** build and sign images once, push to a registry and promote them through staging to
+  production with database migrations and rollbacks, instead of building on the server.
 
 ## Assumptions
 
@@ -248,7 +276,6 @@ docker compose down -v && docker compose up --build
 
 ## Not finished / what I'd do next
 
-- **Authentication.** The customer would come from the token, not the request body.
-- **Flyway migrations** instead of a single `schema.sql`.
-- **UUID public ids** instead of guessable sequential ids.
-- **A payment worker with an outbox**, to move transfers to `PAID` / `FAILED` reliably.
+Every task in the brief is finished. What I'd do next for production is listed, with reasons, under
+[Next steps](#next-steps) in Production practices; the top three are authentication, rate limiting and a ledger
+with an audit trail.

@@ -32,6 +32,21 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  image-scan:
+    name: Container image scan (Trivy)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t wiremit-transfers-api:${{ github.sha }} .
+      # Pinned to a commit SHA, not a tag: a tag can be moved to point at different code.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: wiremit-transfers-api:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true   # only report what we could actually fix by updating
+          exit-code: '0'         # report only, for now; in production this would be '1' and fail the build
+
   compose-smoke:
     name: Compose smoke test
     needs: [test, web]
