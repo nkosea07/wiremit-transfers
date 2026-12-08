@@ -3,12 +3,16 @@ import { api } from './api'
 import { CustomerPicker } from './components/CustomerPicker'
 import { ErrorBanner } from './components/ErrorBanner'
 import { TransferForm } from './components/TransferForm'
+import { TransferTable } from './components/TransferTable'
 import type { Recipient } from './types'
 
 export default function App() {
   const [customerId, setCustomerId] = useState<number | null>(null)
   const [recipients, setRecipients] = useState<Recipient[]>([])
   const [error, setError] = useState<string | null>(null)
+  // Bumped after a create or cancel; the table reloads whenever it changes.
+  const [refreshKey, setRefreshKey] = useState(0)
+  const refresh = () => setRefreshKey((key) => key + 1)
 
   // A new customer means new recipients.
   useEffect(() => {
@@ -39,8 +43,13 @@ export default function App() {
       {customerId === null ? (
         <p className="muted">Choose a customer to send money and see their transfers.</p>
       ) : (
-        // key: a different customer gets a fresh, empty form
-        <TransferForm key={customerId} customerId={customerId} recipients={recipients} onCreated={() => {}} />
+        // key: a different customer gets a fresh form and table
+        <>
+          <TransferForm key={`form-${customerId}`} customerId={customerId} recipients={recipients}
+                        onCreated={refresh} />
+          <TransferTable key={`table-${customerId}`} customerId={customerId} recipients={recipients}
+                         refreshKey={refreshKey} onChanged={refresh} />
+        </>
       )}
     </main>
   )
