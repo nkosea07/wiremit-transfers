@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
@@ -32,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Web slice: JSON binding, validation and error mapping. The service is mocked. */
 @WebMvcTest(TransferController.class)
+@AutoConfigureMockMvc(addFilters = false) // security is covered by the integration tests
 class TransferControllerTest {
 
     static final Instant CREATED_AT = Instant.parse("2026-12-08T09:15:02Z");

@@ -16,6 +16,26 @@ spring:
       accept-float-as-int: false        # "customerId": 1.5 is an error, not silently 1
     mapper:
       allow-coercion-of-scalars: false  # "amount": "100" (a string) is rejected
+  session:
+    # Server-side sessions in Postgres (tables created by db/schema.sql, not by Spring).
+    timeout: 30m                        # idle timeout; the absolute limit (8h) is in SecurityConfig
+    jdbc:
+      initialize-schema: never
+  autoconfigure:
+    # Customers sign in through AuthController; there is no default in-memory user.
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+
+server:
+  # Behind nginx: take the client's address and scheme from X-Forwarded-* (trusted only from private
+  # networks such as the Compose network), so rate limits apply per real client, not per proxy.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        name: WIREMIT_SESSION
+        http-only: true                 # JavaScript can't read the session id
+        secure: ${SESSION_COOKIE_SECURE:true}   # only sent over HTTPS (browsers also allow http://localhost)
+        same-site: strict               # never sent with requests started by other sites
 
 springdoc:
   api-docs:
