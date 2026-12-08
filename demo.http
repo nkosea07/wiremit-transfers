@@ -1,0 +1,56 @@
+### Wiremit transfers: demo requests (IntelliJ HTTP Client, also works in VS Code REST Client).
+### Run them top to bottom against a fresh stack: docker compose down -v && docker compose up --build
+### Seed data: customer 1 (Tendai Moyo) owns recipients 1 and 2; recipient 3 belongs to customer 2;
+###            transfer 5 is a seeded PAID transfer.
+
+@host = http://localhost:8080
+
+### 1. Health -> 200 {"status":"ok"}
+GET {{host}}/health
+
+### 2. Create 100.00 -> 201, fee 3.00, total 103.00, Location header
+POST {{host}}/transfers
+Content-Type: application/json
+
+{ "customerId": 1, "recipientId": 1, "amount": 100.00 }
+
+> {% client.global.set("transferId", response.body.id); %}
+
+### 3. Create 50.00 -> 201, fee hits the 2.00 minimum (3% would be 1.50)
+POST {{host}}/transfers
+Content-Type: application/json
+
+{ "customerId": 1, "recipientId": 2, "amount": 50.00 }
+
+### 4. Amount 5 -> 400, errors.amount: "amount must be between 10.00 and 1000.00 USD"
+POST {{host}}/transfers
+Content-Type: application/json
+
+{ "customerId": 1, "recipientId": 1, "amount": 5 }
+
+### 5. Another customer's recipient -> 400, without revealing who owns it
+POST {{host}}/transfers
+Content-Type: application/json
+
+{ "customerId": 1, "recipientId": 3, "amount": 100.00 }
+
+### 6. Three decimal places -> 400, rejected rather than silently rounded
+POST {{host}}/transfers
+Content-Type: application/json
+
+{ "customerId": 1, "recipientId": 1, "amount": 10.005 }
+
+### 7. Get the transfer created in request 2 -> 200
+GET {{host}}/transfers/{{transferId}}
+
+### 8. Cancel it -> 200, status CANCELLED
+PATCH {{host}}/transfers/{{transferId}}/cancel
+
+### 9. Cancel it again -> 409 "Transfer N is CANCELLED and cannot be cancelled"
+PATCH {{host}}/transfers/{{transferId}}/cancel
+
+### 10. Cancel a seeded PAID transfer -> 409 "Transfer 5 is PAID and cannot be cancelled"
+PATCH {{host}}/transfers/5/cancel
+
+### 11. Customer 1's PENDING transfers, newest first (filter is case-insensitive)
+GET {{host}}/customers/1/transfers?status=PENDING
