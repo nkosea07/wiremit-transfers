@@ -8,7 +8,7 @@ where customers register, sign in, manage their account and recipients, and reco
 
 **Focus: backend + data.**
 
-> TODO (Nkosi): write this in my own words.
+I chose to focus on the backend and data because that is where i have more experience and also its because the whole money transfer architecture depends greatly on the way data is , collected, ordered, secured, organised and secured
 
 ## Prerequisites
 
@@ -44,6 +44,157 @@ any real deployment.
 
 Schema and seed data load automatically the first time the database volume is created.
 **To reset the data, run `docker compose down -v`**: Postgres only runs its init scripts on an empty volume.
+
+## Demo, step by step
+
+This section runs the platform from scratch and walks through what the brief asks the demo to show:
+**create a transfer, try an invalid one, cancel a transfer, and show the results of the three queries.**
+Commands work in Git Bash, macOS and Linux shells. Where PowerShell needs something different, the PowerShell
+version is given too.
+
+### 1. Start the platform
+
+1. **Start Docker Desktop** and wait until it says *Engine running*. `docker info` must succeed before you go on.
+2. **Get the code:**
+
+   ```bash
+   git clone https://github.com/nkosea07/wiremit-transfers.git
+   cd wiremit-transfers
+   ```
+
+3. **Create your `.env`:** `cp .env.example .env` (PowerShell: `Copy-Item .env.example .env`). The defaults work;
+   change `DB_PASSWORD` if you like.
+4. **Start from fresh seed data and wait until all three services are healthy.** The first build takes a few
+   minutes; later runs take about 1.5 minutes.
+
+   ```bash
+   docker compose down -v                  # wipe any old data, so the seed loads again
+   docker compose up --build -d --wait     # db, api and web; returns once all are healthy
+   ```
+
+5. **Check it's up:** `docker compose ps` shows `db`, `api` and `web` as *healthy*, and
+   `curl localhost:8080/health` returns `{"status":"ok"}`. (In Windows PowerShell, type `curl.exe`, because
+   `curl` there is a different command.)
+
+| What | Where |
+|---|---|
+| Web UI | http://localhost:3000 |
+| API | http://localhost:8080 |
+| Swagger UI (try the API from the browser) | http://localhost:8080/swagger-ui.html |
+| Ready-made API requests | [`demo.http`](demo.http) (IntelliJ HTTP Client or VS Code REST Client) |
+
+> **Run the demo within about 45 minutes of step 4.** Seeded transfer #4 is a PENDING transfer created
+> 10 minutes before the seed ran. This shows that query (a) leaves out recent transfers. An hour after the seed
+> ran, #4 is older than an hour too, so query (a) returns 4 rows instead of 3. To start over, repeat step 4.
+
+### 2. Create a transfer
+
+**In the web UI**
+1. Sign in at http://localhost:3000 as `tendai.moyo@example.com` with password `wiremit-demo-2026`.
+2. Open **Send money**.
+3. Choose a recipient and enter `250`. An estimated fee and total appear as you type.
+4. Press **Send transfer**. Expected: *"Transfer #13 recorded as pending: $257.50 including a $7.50 fee"*, and the
+   transfer appears at the top of the table.
+
+**Through the API** (`demo.http` request 2, or Swagger UI `POST /transfers`):
+
+```bash
+curl -i -X POST localhost:8080/transfers -H 'Content-Type: application/json' \
+     -d '{"customerId": 1, "recipientId": 1, "amount": 100.00}'
+```
+
+Expected: `201 Created`, a `Location: /transfers/13` header, and this body:
+
+```json
+{ "id": 13, "customerId": 1, "recipientId": 1, "amount": 100.00, "fee": 3.00, "total": 103.00,
+  "currency": "USD", "status": "PENDING", "createdAt": "..." }
+```
+
+Ids are given out in order, so the first transfer you create is #13 whichever route you use, and the next is #14.
+`demo.http` request 3 creates USD 50.00 and shows the USD 2.00 minimum fee.
+
+### 3. Try an invalid one
+
+**In the web UI:** on **Send money**, enter `5` and press **Send transfer**. Expected: *"Enter an amount from 10.00
+to 1,000.00 USD"* under the Amount field. Nothing is saved.
+
+**Through the API** (`demo.http` requests 4–6). Each returns `400` with an RFC 7807 problem body, and creates nothing:
+
+| Request body | Message in the response |
+|---|---|
+| `{"customerId": 1, "recipientId": 1, "amount": 5}` | `errors.amount`: "amount must be between 10.00 and 1000.00 USD" |
+| `{"customerId": 1, "recipientId": 3, "amount": 100.00}` | "recipient 3 is not a saved recipient of customer 1" (another customer's recipient) |
+| `{"customerId": 99, "recipientId": 1, "amount": 100.00}` | "customer 99 does not exist" |
+| `{"customerId": 1, "recipientId": 1, "amount": 10.005}` | `errors.amount`: "amount must have at most 2 decimal places" (rejected, not rounded) |
+
+```bash
+curl -X POST localhost:8080/transfers -H 'Content-Type: application/json' \
+     -d '{"customerId": 1, "recipientId": 1, "amount": 5}'
+```
+
+### 4. Cancel a transfer
+
+**In the web UI:** on **Send money**, press **Cancel** on the transfer you just created. Its status changes to
+*Cancelled* and the Cancel button disappears. Only PENDING transfers have a Cancel button.
+
+**Through the API** (`demo.http` requests 8–10):
+
+```bash
+curl -X PATCH localhost:8080/transfers/13/cancel    # 200, "status": "CANCELLED"
+curl -X PATCH localhost:8080/transfers/13/cancel    # 409, "Transfer 13 is CANCELLED and cannot be cancelled"
+curl -X PATCH localhost:8080/transfers/5/cancel     # 409, "Transfer 5 is PAID and cannot be cancelled"
+curl localhost:8080/transfers/13                    # 200, shows it is now CANCELLED
+```
+
+If you created your transfer in the UI and another through the API, use the id shown for each.
+
+### 5. Show the results of the three queries
+
+The queries are in [`db/queries.sql`](db/queries.sql). One command runs all three against the running database:
+
+```bash
+docker compose exec db psql -U wiremit -d wiremit -f /queries/queries.sql
+```
+
+> **Windows Git Bash:** put `MSYS_NO_PATHCONV=1 ` in front of the command. Otherwise Git Bash rewrites
+> `/queries/queries.sql` into a Windows path. PowerShell, macOS and Linux need no prefix.
+
+Expected output, after the steps above. The `created_at` column of (a) is left out here, and the times in
+`pending_for` depend on when the seed ran:
+
+```
+-- (a) PENDING transfers older than 1 hour, oldest first
+ id | customer_name  |  recipient_name  | amount | fee  | total  |  pending_for
+  1 | Tendai Moyo    | Nyasha Moyo      | 100.00 | 3.00 | 103.00 | 1 day 02:00:00
+  2 | Rudo Chikwanha | Kudzai Chikwanha |  66.67 | 2.00 |  68.67 | 05:00:00
+  3 | Farai Ndlovu   | Simba Ndlovu     | 250.00 | 7.50 | 257.50 | 02:00:00
+(3 rows)
+
+-- (b) Total amount and fees per customer this month, highest first
+ id |   full_name    | transfer_count | total_amount | total_fees
+  1 | Tendai Moyo    |              4 |      1610.50 |      50.02
+  2 | Rudo Chikwanha |              2 |       400.00 |      12.00
+  3 | Farai Ndlovu   |              2 |       300.00 |       9.50
+(3 rows)
+
+-- (c) Customers who have never sent a transfer
+ id |  full_name   |          email
+  4 | Chipo Mutasa | chipo.mutasa@example.com
+(1 row)
+```
+
+| Query | Why these rows, and not the others |
+|---|---|
+| (a) | The transfers you just created are under an hour old, so they're left out, as is seeded PENDING transfer #4 (10 minutes old). |
+| (b) | CANCELLED and FAILED transfers are left out (no money moved), so a transfer you cancelled doesn't change the totals. A transfer you leave PENDING is counted: for example, `demo.http` request 3 adds USD 50.00 and a USD 2.00 fee to Tendai's row. Last month's seeded transfers are left out too. |
+| (c) | Chipo Mutasa has a recipient but has never sent a transfer. Uses `NOT EXISTS`, which stays correct even when a column contains NULLs (`NOT IN` doesn't). |
+
+### 6. Stop or reset
+
+```bash
+docker compose down        # stop, keeping the data
+docker compose down -v     # stop and delete the data; the next start loads the seed again
+```
 
 ## API reference
 
@@ -154,23 +305,6 @@ with no router (the view lives in the URL hash), state library or component kit.
 **How it reaches the API:** the browser only ever talks to one origin, so the API needs no CORS
 configuration. In Compose, nginx serves the built files and forwards `/api/*` to the `api` service with the
 prefix removed ([`web/nginx.conf`](web/nginx.conf)). In dev mode, Vite's proxy does the same.
-
-## Running the three queries
-
-```bash
-docker compose exec db psql -U wiremit -d wiremit -f /queries/queries.sql
-```
-
-The queries are in [`db/queries.sql`](db/queries.sql):
-
-| Query | Returns from the seed | Why the other seed rows are left out |
-|---|---|---|
-| (a) PENDING transfers older than 1 hour | 3 rows | A 10-minute-old PENDING transfer is excluded |
-| (b) Amount and fees per customer this month, highest first | 3 rows | FAILED, CANCELLED and last month's transfers are excluded |
-| (c) Customers who have never sent a transfer | Chipo Mutasa | — |
-
-> **Windows Git Bash:** prefix the command with `MSYS_NO_PATHCONV=1`. Otherwise Git Bash rewrites
-> `/queries/queries.sql` into a Windows path. PowerShell, macOS and Linux need no prefix.
 
 ## Running the tests
 
